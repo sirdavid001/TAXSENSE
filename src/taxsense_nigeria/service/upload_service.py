@@ -11,9 +11,12 @@ from taxsense_nigeria.api.schemas import ClassificationPublicResponse
 from taxsense_nigeria.api.storage import StorageClient
 from taxsense_nigeria.api.upload_schemas import (
     IngestionJobResponse,
+    IngestionJobListResponse,
     ReprocessResponse,
     UploadCreateResponse,
     UploadDetailResponse,
+    UploadListItemResponse,
+    UploadListResponse,
     UploadTransactionListResponse,
     UploadTransactionResponse,
 )
@@ -143,6 +146,20 @@ class UploadService:
             review_required_rows_count=review_required_rows_count,
         )
 
+    async def list_uploads(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        status: str | None,
+    ) -> UploadListResponse:
+        uploads = await self.repository.list_uploads(limit=limit, offset=offset, status=status)
+        return UploadListResponse(
+            items=[UploadListItemResponse.from_model(upload) for upload in uploads],
+            limit=limit,
+            offset=offset,
+        )
+
     async def get_job_detail(self, job_id: UUID) -> IngestionJobResponse:
         job = await self.repository.get_job(job_id)
         if job is None:
@@ -151,6 +168,26 @@ class UploadService:
                 detail={"error": "job_not_found", "message": "Ingestion job not found"},
             )
         return IngestionJobResponse.from_model(job)
+
+    async def list_jobs(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        status: str | None,
+        upload_id: UUID | None,
+    ) -> IngestionJobListResponse:
+        jobs = await self.repository.list_jobs(
+            limit=limit,
+            offset=offset,
+            status=status,
+            upload_id=upload_id,
+        )
+        return IngestionJobListResponse(
+            items=[IngestionJobResponse.from_model(job) for job in jobs],
+            limit=limit,
+            offset=offset,
+        )
 
     async def list_transactions(
         self,

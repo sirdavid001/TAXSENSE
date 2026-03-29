@@ -1,43 +1,55 @@
-# Runtime, Supplemental Inputs, and Export Sign-off Handoff
+# Runtime, Supplemental Inputs, Export, UI, and Operator Browse Sign-off Handoff
 
-This repo is release-ready for the `0.1.2` baseline based on the accepted live validation bundle at:
+This repo is release-ready for the `0.1.4` baseline based on the accepted live validation bundle at:
 
-- `logs/live_acceptance_20260329T090450Z/`
+- `logs/live_acceptance_20260329T113006Z/`
 
 Treat the following files in that bundle as the canonical sign-off evidence for this machine and environment:
 
-- `logs/live_acceptance_20260329T090450Z/acceptance_summary.json`
-- `logs/live_acceptance_20260329T090450Z/smoke_summary.json`
-- `logs/live_acceptance_20260329T090450Z/review_issues_plan.txt`
-- `logs/live_acceptance_20260329T090450Z/api.log`
-- `logs/live_acceptance_20260329T090450Z/worker.log`
+- `logs/live_acceptance_20260329T113006Z/acceptance_summary.json`
+- `logs/live_acceptance_20260329T113006Z/smoke_summary.json`
+- `logs/live_acceptance_20260329T113006Z/review_issues_plan.txt`
+- `logs/live_acceptance_20260329T113006Z/api.log`
+- `logs/live_acceptance_20260329T113006Z/worker.log`
+- `logs/live_acceptance_20260329T113006Z/ui_index.html`
+- `logs/live_acceptance_20260329T113006Z/ui_meta.json`
+- `logs/live_acceptance_20260329T113006Z/ui_styles.css`
+- `logs/live_acceptance_20260329T113006Z/ui_app.js`
 
 ## Accepted Validation Record
 
 - Live acceptance status: `passed`
 - Live acceptance warnings: none
-- Smoke runtime: `5.37s`
+- Smoke runtime: `5.08s`
+- UI smoke:
+  - `/ui` passed and returned the operator shell markers
+  - `/ui/meta.json` passed with `app_env = development`
+  - `/ui/meta.json` default API base URL: `http://127.0.0.1:8000`
+  - `/ui/assets/styles.css` passed
+  - `/ui/assets/app.js` passed
+- Worker recovery drill:
+  - worker was recycled after the intentional Redis outage before smoke began
 - Review flow:
-  - reviewed transaction: `485e59a5-8804-4f3a-9aa1-2df3a3d26ad0`
-  - upload: `1e3b5fa9-e223-4466-bbf5-5da27a003e8b`
-  - initial report: `2cbd4ace-d3d2-419d-9d7b-f5f740fd7e29`
-  - recomputed report: `2485c6ac-2fe8-4700-a31c-c9c09a0caf3a`
+  - reviewed transaction: `1ca8c008-5161-41a2-b70d-850f9f094055`
+  - upload: `d2405553-191e-4186-aace-b3dde6242220`
+  - initial report: `90e1275c-3497-491e-877a-6a0811e992d3`
+  - recomputed report: `b323c541-ad4e-47d4-8721-f177fc01a76b`
 - Supplemental-input flow:
-  - upload: `3d202868-0cd8-4484-b697-3d1b824fc31f`
-  - initial report: `3079c219-4cfe-460a-a075-69fda3694c4c`
-  - completed report: `1aa49dc4-9e40-4fa7-9492-961c0666fe01`
+  - upload: `ef4cc094-854a-4340-8017-4c3875c51f2f`
+  - initial report: `758b01a6-a141-40f2-acab-75f29057499c`
+  - completed report: `41ff3fcf-f17b-49a8-9bca-6b9e70c24184`
   - idempotent replay returned the same completed report
   - submitted VAT taxable base amount: `200000.00`
 - Export flow:
-  - exported report: `2485c6ac-2fe8-4700-a31c-c9c09a0caf3a`
-  - export id: `77ff8a34-bb67-4450-a119-7d781254b101`
+  - exported report: `b323c541-ad4e-47d4-8721-f177fc01a76b`
+  - export id: `a4a98613-440c-4d2d-aeca-cb1914babb29`
   - downloaded files:
     - `manifest.json`
     - `report.json`
     - `report_items.csv`
     - `report.pdf`
 - Explain result: `idx_review_issues_active` confirmed
-- Test suite: `python3 -m pytest -q` passed with `116 passed`
+- Test suite: `python3 -m pytest -q` passed before release bundling with `129 passed in 28.68s`
 
 ## Operator Entry Points
 
@@ -80,12 +92,23 @@ Do not call the slice signed off if only partial checks pass. Require a full all
   - avoids `FOR UPDATE` on the nullable side of an outer join during review locking
 - `scripts/smoke_runtime.py`
   - validates the classification-review flow, the VAT-based supplemental-input flow, and the async export/download flow in one accepted smoke bundle
+- `scripts/live_acceptance.py`
+  - validates `/ui`, `/ui/meta.json`, and the packaged UI assets as part of the accepted sign-off bundle
+  - recycles the worker after the intentional Redis outage before smoke begins
+- `src/taxsense_nigeria/api/routes/ui.py`
+  - serves the packaged operator console at `/ui` and `/ui/meta.json`
+- `src/taxsense_nigeria/api/ui/`
+  - ships the UI shell, styles, and request-wrapper JS inside the Python package
+- `src/taxsense_nigeria/api/routes/uploads.py`
+  - adds browse endpoints for upload and job summaries to support direct operator history lookup
+- `src/taxsense_nigeria/api/ui/assets/app.js`
+  - adds uploads/jobs browse panels and aligns the profile-create taxpayer type selector with the currently supported `COMPANY` tax-report flow
 - `docker-compose.yml`
   - uses valid MinIO image tags for the accepted local stack
 
 ## Defaults and Assumptions
 
-- Package version is `0.1.2` for this handoff.
+- Package version is `0.1.4` for this handoff.
 - This handoff is artifact-driven, not git-tag driven, because this directory is not currently a git worktree.
 - README remains the runtime runbook source of truth; this file is the sign-off summary that points to the accepted evidence.
 - The next implementation slice should begin from this accepted baseline and preserve the bundle externally if longer-term retention is needed.

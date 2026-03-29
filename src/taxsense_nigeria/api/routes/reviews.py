@@ -9,6 +9,7 @@ from taxsense_nigeria.api.deps import (
     get_review_service,
     require_actor_id,
     require_internal_api_key,
+    require_roles,
 )
 from taxsense_nigeria.api.review_schemas import (
     BulkTransactionReviewRequest,
@@ -35,6 +36,7 @@ router = APIRouter(
 @router.get("/review-issues", response_model=ReviewIssueListResponse)
 async def list_review_issues(
     actor_id: str = Depends(require_actor_id),
+    _actor=Depends(require_roles("review")),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     upload_id: UUID | None = Query(default=None),
@@ -75,6 +77,7 @@ async def list_review_issues(
 async def get_review_history(
     transaction_id: UUID,
     actor_id: str = Depends(require_actor_id),
+    _actor=Depends(require_roles("review")),
     service: ReviewService = Depends(get_review_service),
 ) -> ReviewHistoryResponse:
     rows = await service.get_review_history(transaction_id)
@@ -104,6 +107,7 @@ async def review_transaction(
     payload: TransactionReviewRequest,
     request: Request,
     actor_id: str = Depends(require_actor_id),
+    _actor=Depends(require_roles("review")),
     service: ReviewService = Depends(get_review_service),
 ) -> TransactionReviewResponse:
     result = await service.review_transaction(
@@ -135,6 +139,7 @@ async def review_transactions_bulk(
     payload: BulkTransactionReviewRequest,
     request: Request,
     actor_id: str = Depends(require_actor_id),
+    _actor=Depends(require_roles("review")),
     service: ReviewService = Depends(get_review_service),
 ) -> BulkTransactionReviewResponse:
     result = await service.review_transactions_bulk(

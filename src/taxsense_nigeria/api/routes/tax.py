@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 
-from taxsense_nigeria.api.deps import get_tax_service, require_actor_id, require_internal_api_key
+from taxsense_nigeria.api.deps import get_tax_service, require_actor_id, require_internal_api_key, require_roles
 from taxsense_nigeria.api.tax_schemas import (
     TaxpayerProfileCreateRequest,
     TaxpayerProfileListResponse,
@@ -33,6 +33,7 @@ router = APIRouter(
 @router.post("/taxpayer-profiles", response_model=TaxpayerProfileResponse)
 async def create_taxpayer_profile(
     payload: TaxpayerProfileCreateRequest,
+    _actor=Depends(require_roles("tax")),
     service: TaxService = Depends(get_tax_service),
 ) -> TaxpayerProfileResponse:
     profile = await service.create_profile(
@@ -50,6 +51,7 @@ async def list_taxpayer_profiles(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     taxpayer_type: str | None = Query(default=None),
+    _actor=Depends(require_roles("tax")),
     service: TaxService = Depends(get_tax_service),
 ) -> TaxpayerProfileListResponse:
     profiles = await service.list_profiles(limit=limit, offset=offset, taxpayer_type=taxpayer_type)
@@ -63,6 +65,7 @@ async def list_taxpayer_profiles(
 @router.get("/taxpayer-profiles/{profile_id}", response_model=TaxpayerProfileResponse)
 async def get_taxpayer_profile(
     profile_id: UUID,
+    _actor=Depends(require_roles("tax")),
     service: TaxService = Depends(get_tax_service),
 ) -> TaxpayerProfileResponse:
     profile = await service.get_profile(profile_id)
@@ -73,6 +76,7 @@ async def get_taxpayer_profile(
 async def update_taxpayer_profile(
     profile_id: UUID,
     payload: TaxpayerProfileUpdateRequest,
+    _actor=Depends(require_roles("tax")),
     service: TaxService = Depends(get_tax_service),
 ) -> TaxpayerProfileResponse:
     profile = await service.update_profile(
@@ -89,6 +93,7 @@ async def update_taxpayer_profile(
 async def create_tax_report(
     request: Request,
     payload: TaxReportCreateRequest,
+    _actor=Depends(require_roles("tax")),
     service: TaxService = Depends(get_tax_service),
 ) -> TaxReportResponse:
     report = await service.create_report(
@@ -111,6 +116,7 @@ async def list_tax_reports(
     tax_year: int | None = Query(default=None, ge=2000, le=2100),
     status_filter: str | None = Query(default=None, alias="status"),
     latest_only: bool = Query(default=True),
+    _actor=Depends(require_roles("tax")),
     service: TaxService = Depends(get_tax_service),
 ) -> TaxReportListResponse:
     reports = await service.list_reports(
@@ -131,6 +137,7 @@ async def list_tax_reports(
 @router.get("/tax-reports/{report_id}", response_model=TaxReportResponse)
 async def get_tax_report(
     report_id: UUID,
+    _actor=Depends(require_roles("tax")),
     service: TaxService = Depends(get_tax_service),
 ) -> TaxReportResponse:
     report = await service.get_report(report_id)
@@ -144,6 +151,7 @@ async def get_tax_report(
 )
 async def get_tax_report_supplemental_inputs(
     report_id: UUID,
+    _actor=Depends(require_roles("tax")),
     service: TaxService = Depends(get_tax_service),
 ) -> TaxReportSupplementalInputsResponse:
     return await service.get_supplemental_inputs(report_id)
@@ -157,6 +165,7 @@ async def submit_tax_report_supplemental_inputs(
     request: Request,
     report_id: UUID,
     payload: TaxReportSupplementalInputsSubmitRequest,
+    _actor=Depends(require_roles("tax")),
     service: TaxService = Depends(get_tax_service),
 ) -> TaxReportSupplementalInputsSubmitResponse:
     report, idempotent = await service.submit_supplemental_inputs(
@@ -176,6 +185,7 @@ async def recompute_tax_report(
     request: Request,
     report_id: UUID,
     payload: TaxReportRecomputeRequest,
+    _actor=Depends(require_roles("tax")),
     service: TaxService = Depends(get_tax_service),
 ) -> TaxReportResponse:
     report = await service.recompute_report(
@@ -195,6 +205,7 @@ async def create_tax_report_export(
     request: Request,
     report_id: UUID,
     actor_id: str = Depends(require_actor_id),
+    _actor=Depends(require_roles("export")),
     service: TaxService = Depends(get_tax_service),
 ) -> TaxReportExportCreateResponse:
     export = await service.create_export(
@@ -212,6 +223,7 @@ async def create_tax_report_export(
 async def get_tax_report_export(
     export_id: UUID,
     _actor_id: str = Depends(require_actor_id),
+    _actor=Depends(require_roles("export")),
     service: TaxService = Depends(get_tax_service),
 ) -> TaxReportExportResponse:
     export = await service.get_export(export_id)
@@ -222,6 +234,7 @@ async def get_tax_report_export(
 async def download_tax_report_export(
     export_id: UUID,
     _actor_id: str = Depends(require_actor_id),
+    _actor=Depends(require_roles("export")),
     service: TaxService = Depends(get_tax_service),
 ) -> Response:
     export, bundle_bytes = await service.download_export_bundle(export_id)

@@ -22,6 +22,12 @@ REQUIRED_ACCEPTANCE_FILES = (
     "api.log",
     "worker.log",
 )
+REQUIRED_UI_ACCEPTANCE_FILES = (
+    "ui_index.html",
+    "ui_meta.json",
+    "ui_styles.css",
+    "ui_app.js",
+)
 
 
 class ReleaseBundleError(RuntimeError):
@@ -46,6 +52,46 @@ class ReleaseBundleResult:
     release_dir: Path
     manifest_path: Path
     copied_acceptance_dir: Path
+
+
+def _version_tuple(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
+
+
+def _requires_ui_acceptance(version: str) -> bool:
+    return _version_tuple(version) >= (0, 1, 3)
+
+
+def _required_acceptance_files(version: str) -> tuple[str, ...]:
+    if _requires_ui_acceptance(version):
+        return REQUIRED_ACCEPTANCE_FILES + REQUIRED_UI_ACCEPTANCE_FILES
+    return REQUIRED_ACCEPTANCE_FILES
+
+
+def _validate_ui_summary(acceptance_summary: dict) -> None:
+    ui_summary = acceptance_summary.get("ui_summary")
+    if not isinstance(ui_summary, dict):
+        raise ReleaseBundleError("Acceptance bundle is invalid: acceptance_summary.json is missing ui_summary.")
+    if "app_env" not in ui_summary:
+        raise ReleaseBundleError("Acceptance bundle is invalid: ui_summary is missing app_env.")
+
+    ui_route = ui_summary.get("ui_route") or {}
+    if ui_route.get("status") != "passed":
+        raise ReleaseBundleError("Acceptance bundle is invalid: ui_summary.ui_route is not passed.")
+
+    ui_meta = ui_summary.get("ui_meta") or {}
+    if ui_meta.get("status") != "passed":
+        raise ReleaseBundleError("Acceptance bundle is invalid: ui_summary.ui_meta is not passed.")
+    if "default_api_base_url" not in ui_meta:
+        raise ReleaseBundleError("Acceptance bundle is invalid: ui_summary.ui_meta is missing default_api_base_url.")
+
+    assets = ui_summary.get("assets") or {}
+    for asset_name in ("styles.css", "app.js"):
+        asset_summary = assets.get(asset_name) or {}
+        if asset_summary.get("status") != "passed":
+            raise ReleaseBundleError(
+                f"Acceptance bundle is invalid: ui_summary.assets[{asset_name!r}] is not passed."
+            )
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -97,8 +143,8 @@ def find_release_artifacts(dist_dir: Path, metadata: ProjectMetadata) -> Release
     return ReleaseArtifacts(wheel=wheel_matches[0], sdist=sdist_matches[0])
 
 
-def validate_acceptance_bundle(acceptance_dir: Path) -> tuple[dict, dict]:
-    missing = [name for name in REQUIRED_ACCEPTANCE_FILES if not (acceptance_dir / name).is_file()]
+def validate_acceptance_bundle(acceptance_dir: Path, *, version: str) -> tuple[dict, dict]:
+    missing = [name for name in _required_acceptance_files(version) if not (acceptance_dir / name).is_file()]
     if missing:
         missing_display = ", ".join(missing)
         raise ReleaseBundleError(
@@ -111,6 +157,8 @@ def validate_acceptance_bundle(acceptance_dir: Path) -> tuple[dict, dict]:
     warnings = acceptance_summary.get("warnings") or []
     if warnings:
         raise ReleaseBundleError("Acceptance bundle is not releasable: acceptance_summary.json contains warnings.")
+    if _requires_ui_acceptance(version):
+        _validate_ui_summary(acceptance_summary)
 
     smoke_summary = json.loads((acceptance_dir / "smoke_summary.json").read_text(encoding="utf-8"))
     if "duration_seconds" not in smoke_summary:
@@ -173,7 +221,7 @@ def bundle_release(
 ) -> ReleaseBundleResult:
     metadata = load_project_metadata(pyproject_path)
     artifacts = find_release_artifacts(dist_dir, metadata)
-    _, smoke_summary = validate_acceptance_bundle(acceptance_dir)
+    _, smoke_summary = validate_acceptance_bundle(acceptance_dir, version=metadata.version)
 
     release_dir = output_root / metadata.version
     ensure_release_target_absent(release_dir)

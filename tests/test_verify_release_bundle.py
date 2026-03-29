@@ -22,7 +22,13 @@ def _load_script_module(name: str):
     return module
 
 
-def _write_release_bundle(root: Path, *, version: str = "0.1.1") -> Path:
+def _write_release_bundle(
+    root: Path,
+    *,
+    version: str = "0.1.1",
+    include_ui_files: bool = False,
+    include_ui_summary: bool = False,
+) -> Path:
     release_dir = root / "releases" / version
     acceptance_dir = release_dir / "acceptance"
     dist_dir = release_dir / "dist"
@@ -34,16 +40,30 @@ def _write_release_bundle(root: Path, *, version: str = "0.1.1") -> Path:
     (dist_dir / f"taxsense_nigeria-{version}-py3-none-any.whl").write_text("wheel", encoding="utf-8")
     (dist_dir / f"taxsense_nigeria-{version}.tar.gz").write_text("sdist", encoding="utf-8")
 
-    (acceptance_dir / "acceptance_summary.json").write_text(
-        json.dumps({"status": "passed", "warnings": []}) + "\n",
-        encoding="utf-8",
-    )
+    acceptance_summary = {"status": "passed", "warnings": []}
+    if include_ui_summary:
+        acceptance_summary["ui_summary"] = {
+            "app_env": "development",
+            "ui_route": {"status": "passed"},
+            "ui_meta": {
+                "status": "passed",
+                "default_api_base_url": "http://127.0.0.1:8000",
+            },
+            "assets": {
+                "styles.css": {"status": "passed"},
+                "app.js": {"status": "passed"},
+            },
+        }
+    (acceptance_dir / "acceptance_summary.json").write_text(json.dumps(acceptance_summary) + "\n", encoding="utf-8")
     (acceptance_dir / "smoke_summary.json").write_text(
         json.dumps({"duration_seconds": 4.39}) + "\n",
         encoding="utf-8",
     )
     for file_name in ("review_issues_plan.txt", "api.log", "worker.log"):
         (acceptance_dir / file_name).write_text(f"{file_name}\n", encoding="utf-8")
+    if include_ui_files:
+        for file_name in ("ui_index.html", "ui_meta.json", "ui_styles.css", "ui_app.js"):
+            (acceptance_dir / file_name).write_text(f"{file_name}\n", encoding="utf-8")
 
     (release_dir / "release_manifest.json").write_text(
         json.dumps(
@@ -94,6 +114,32 @@ def test_verify_release_bundle_rejects_smoke_runtime_mismatch(tmp_path) -> None:
     )
     manifest = module.load_manifest(release_dir)
     with pytest.raises(module.VerifyReleaseBundleError, match="smoke runtime does not match"):
+        module.validate_release_structure(release_dir, manifest)
+
+
+def test_verify_release_bundle_requires_ui_acceptance_files_for_0_1_3(tmp_path) -> None:
+    module = _load_script_module("verify_release_bundle")
+    release_dir = _write_release_bundle(
+        tmp_path,
+        version="0.1.3",
+        include_ui_files=False,
+        include_ui_summary=True,
+    )
+    manifest = module.load_manifest(release_dir)
+    with pytest.raises(module.VerifyReleaseBundleError, match="ui_index.html"):
+        module.validate_release_structure(release_dir, manifest)
+
+
+def test_verify_release_bundle_requires_ui_summary_for_0_1_3(tmp_path) -> None:
+    module = _load_script_module("verify_release_bundle")
+    release_dir = _write_release_bundle(
+        tmp_path,
+        version="0.1.3",
+        include_ui_files=True,
+        include_ui_summary=False,
+    )
+    manifest = module.load_manifest(release_dir)
+    with pytest.raises(module.VerifyReleaseBundleError, match="ui_summary"):
         module.validate_release_structure(release_dir, manifest)
 
 

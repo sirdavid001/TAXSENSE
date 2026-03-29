@@ -102,6 +102,44 @@ make test
 5. Worker batch-classifies rows and stages transactions
 6. Finalization atomically activates the new transaction set
 
+Browse endpoints:
+
+- `GET /internal/uploads` returns recent upload summaries with optional status filtering
+- `GET /internal/jobs` returns recent ingestion job summaries with optional status and upload filtering
+
+## Actor Role Enforcement
+
+By default, the internal API continues to accept any non-empty `X-Actor-ID` on the endpoints that already require one.
+
+If you want server-side actor allowlisting and role enforcement, set `INTERNAL_ACTOR_ROLES_JSON` to a JSON object that maps actor IDs to roles. Example:
+
+```json
+{
+  "operator-1": ["read", "ingest", "tax", "review", "export"],
+  "reviewer-1": ["review"],
+  "exporter-1": ["export"],
+  "admin-1": ["admin"]
+}
+```
+
+Supported roles:
+
+- `read`
+- `ingest`
+- `review`
+- `tax`
+- `export`
+- `admin`
+
+Route families use the following role gates when enforcement is enabled:
+
+- classifications: `ingest` for create, `read` for browse
+- uploads and jobs: `ingest` for create/reprocess, `read` for browse
+- reviews: `review`
+- taxpayer profiles, reports, supplemental inputs, recompute: `tax`
+- exports: `export`
+- `admin` bypasses all specific role checks
+
 ## Classification Review Flow
 
 All review endpoints require both:
@@ -256,7 +294,7 @@ curl -X POST http://localhost:8000/internal/tax-reports/<report_id>/exports \
 
 Accepted runtime sign-off baseline:
 
-- Canonical bundle: `logs/live_acceptance_20260329T090450Z/acceptance_summary.json`
+- Canonical bundle: `logs/live_acceptance_20260329T113006Z/acceptance_summary.json`
 - Handoff note: `RELEASE_HANDOFF_RUNTIME_SIGNOFF.md`
 
 Recommended local startup order:
@@ -328,6 +366,8 @@ The acceptance runner:
 - starts the API and worker
 - verifies `/health` and `/ready`
 - performs an intentional Redis outage check against `/ready`
+- recycles the worker after Redis recovery so smoke starts from a healthy queue consumer
+- validates `/ui`, `/ui/meta.json`, and the packaged UI assets as part of the signed baseline
 - runs the smoke flow for review, supplemental-input, and export scenarios
 - runs the Postgres query-plan validation
 
@@ -365,6 +405,33 @@ No partial success rule:
   - install or fix Docker first
   - rerun from `make acceptance-reset`
   - inspect `docker_preflight.log` when the acceptance runner fails before the reset steps
+
+## Local Backup and Restore
+
+Create a timestamped local backup of Postgres and the configured object bucket:
+
+```bash
+make backup-local
+```
+
+This writes a directory under `backups/<timestamp>/` with:
+
+- `postgres.sql`
+- `s3/`
+- `manifest.json`
+
+Restore a backup into the running local Docker stack:
+
+```bash
+BACKUP_DIR=backups/<timestamp> \
+make restore-local
+```
+
+Restore is intentionally destructive:
+
+- it replaces the current local Postgres schema
+- it clears and reuploads the configured object bucket
+- it requires an explicit `BACKUP_DIR`
 
 ## Running Tests
 
@@ -415,21 +482,21 @@ make release-validate
 Assemble a release bundle from a specific accepted runtime bundle:
 
 ```bash
-ACCEPTANCE_BUNDLE=logs/live_acceptance_20260329T090450Z \
+ACCEPTANCE_BUNDLE=logs/live_acceptance_20260329T113006Z \
 make release-bundle
 ```
 
 Run the full internal release workflow in one step:
 
 ```bash
-ACCEPTANCE_BUNDLE=logs/live_acceptance_20260329T090450Z \
+ACCEPTANCE_BUNDLE=logs/live_acceptance_20260329T113006Z \
 make release-internal
 ```
 
 Verify an already assembled internal release bundle:
 
 ```bash
-RELEASE_DIR=releases/0.1.2 \
+RELEASE_DIR=releases/0.1.4 \
 make verify-release
 ```
 
@@ -445,6 +512,7 @@ The workflow fails closed if:
 
 - `ACCEPTANCE_BUNDLE` is missing
 - the acceptance bundle is incomplete or not fully passed
+- for `0.1.3+`, the acceptance bundle is missing the captured UI smoke artifacts or `ui_summary`
 - the built wheel or sdist does not match the version in `pyproject.toml`
 - `releases/<version>/` already exists
 
@@ -453,7 +521,21 @@ The release verifier fails closed if:
 - `RELEASE_DIR` is missing
 - `release_manifest.json` is missing
 - copied acceptance evidence is incomplete or not fully passed
+- for `0.1.3+`, copied UI smoke artifacts or `ui_summary` are missing from the acceptance evidence
 - manifest/runtime evidence values do not match
 - the bundled wheel cannot be installed cleanly into a throwaway virtualenv with the expected package version and console entrypoints
 
 See `RELEASE_WORKFLOW.md` for the full operator runbook.
+
+## GitHub Actions
+
+The repo now includes two built-in GitHub Actions workflows:
+
+- `.github/workflows/ci.yml`
+  - runs `python -m pytest -q`
+  - builds the wheel and sdist
+  - validates packages with `twine check`
+- `.github/workflows/live-acceptance.yml`
+  - manual `workflow_dispatch`
+  - runs the Docker-backed live acceptance flow
+  - uploads the generated `logs/` bundle as a workflow artifact

@@ -5,7 +5,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from taxsense_nigeria.api.deps import get_classification_service, require_internal_api_key
+from taxsense_nigeria.api.deps import (
+    get_classification_service,
+    require_internal_api_key,
+    require_roles,
+)
 from taxsense_nigeria.api.schemas import (
     ClassificationAuditListResponse,
     ClassificationAuditResponse,
@@ -26,6 +30,7 @@ router = APIRouter(
 async def create_classification(
     payload: ClassificationRequest,
     request: Request,
+    _actor=Depends(require_roles("ingest")),
     service: ClassificationService = Depends(get_classification_service),
 ) -> ClassificationPublicResponse:
     run = await service.classify_and_persist(
@@ -38,6 +43,7 @@ async def create_classification(
 @router.get("/classifications/{run_id}", response_model=ClassificationAuditResponse)
 async def get_classification_run(
     run_id: UUID,
+    _actor=Depends(require_roles("read")),
     service: ClassificationService = Depends(get_classification_service),
 ) -> ClassificationAuditResponse:
     run = await service.get_run(run_id)
@@ -53,6 +59,7 @@ async def list_classification_runs(
     requires_user_input: bool | None = Query(default=None),
     from_date: date | None = Query(default=None),
     to_date: date | None = Query(default=None),
+    _actor=Depends(require_roles("read")),
     service: ClassificationService = Depends(get_classification_service),
 ) -> ClassificationAuditListResponse:
     runs = await service.list_runs(

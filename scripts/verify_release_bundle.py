@@ -19,11 +19,54 @@ REQUIRED_ACCEPTANCE_FILES = (
     "api.log",
     "worker.log",
 )
+REQUIRED_UI_ACCEPTANCE_FILES = (
+    "ui_index.html",
+    "ui_meta.json",
+    "ui_styles.css",
+    "ui_app.js",
+)
 EXPECTED_ENTRYPOINTS = ("taxsense-api", "taxsense-worker")
 
 
 class VerifyReleaseBundleError(RuntimeError):
     pass
+
+
+def _version_tuple(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
+
+
+def _requires_ui_acceptance(version: str) -> bool:
+    return _version_tuple(version) >= (0, 1, 3)
+
+
+def _required_acceptance_files(version: str) -> tuple[str, ...]:
+    if _requires_ui_acceptance(version):
+        return REQUIRED_ACCEPTANCE_FILES + REQUIRED_UI_ACCEPTANCE_FILES
+    return REQUIRED_ACCEPTANCE_FILES
+
+
+def _validate_ui_summary(acceptance_summary: dict) -> None:
+    ui_summary = acceptance_summary.get("ui_summary")
+    if not isinstance(ui_summary, dict):
+        raise VerifyReleaseBundleError("Release acceptance summary is missing ui_summary.")
+    if "app_env" not in ui_summary:
+        raise VerifyReleaseBundleError("Release acceptance summary ui_summary is missing app_env.")
+    if (ui_summary.get("ui_route") or {}).get("status") != "passed":
+        raise VerifyReleaseBundleError("Release acceptance summary ui_route is not passed.")
+
+    ui_meta = ui_summary.get("ui_meta") or {}
+    if ui_meta.get("status") != "passed":
+        raise VerifyReleaseBundleError("Release acceptance summary ui_meta is not passed.")
+    if "default_api_base_url" not in ui_meta:
+        raise VerifyReleaseBundleError("Release acceptance summary ui_meta is missing default_api_base_url.")
+
+    assets = ui_summary.get("assets") or {}
+    for asset_name in ("styles.css", "app.js"):
+        if (assets.get(asset_name) or {}).get("status") != "passed":
+            raise VerifyReleaseBundleError(
+                f"Release acceptance summary asset {asset_name!r} is not passed."
+            )
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -71,7 +114,7 @@ def validate_release_structure(release_dir: Path, manifest: dict) -> tuple[Path,
 
     acceptance_dir = release_dir / "acceptance"
     missing_acceptance = [
-        name for name in REQUIRED_ACCEPTANCE_FILES if not (acceptance_dir / name).is_file()
+        name for name in _required_acceptance_files(str(manifest["version"])) if not (acceptance_dir / name).is_file()
     ]
     if missing_acceptance:
         raise VerifyReleaseBundleError(
@@ -84,6 +127,8 @@ def validate_release_structure(release_dir: Path, manifest: dict) -> tuple[Path,
         raise VerifyReleaseBundleError("Release acceptance summary is not passed.")
     if acceptance_summary.get("warnings"):
         raise VerifyReleaseBundleError("Release acceptance summary contains warnings.")
+    if _requires_ui_acceptance(str(manifest["version"])):
+        _validate_ui_summary(acceptance_summary)
 
     smoke_summary = json.loads((acceptance_dir / "smoke_summary.json").read_text(encoding="utf-8"))
     expected_smoke_runtime = manifest.get("smoke_runtime_seconds")

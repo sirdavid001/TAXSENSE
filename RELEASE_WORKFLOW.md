@@ -8,7 +8,7 @@ This repo uses an internal artifact release workflow. It packages the signed-off
 - `CHANGELOG.md` contains the matching release entry
 - distributable artifacts can be built locally
 - an accepted live-acceptance bundle already exists, for example:
-  - `logs/live_acceptance_20260329T090450Z`
+  - `logs/live_acceptance_20260329T113006Z`
 
 ## Supported Commands
 
@@ -21,21 +21,21 @@ make release-validate
 Create only the internal release bundle:
 
 ```bash
-ACCEPTANCE_BUNDLE=logs/live_acceptance_20260329T090450Z \
+ACCEPTANCE_BUNDLE=logs/live_acceptance_20260329T113006Z \
 make release-bundle
 ```
 
 Run the full workflow in one step:
 
 ```bash
-ACCEPTANCE_BUNDLE=logs/live_acceptance_20260329T090450Z \
+ACCEPTANCE_BUNDLE=logs/live_acceptance_20260329T113006Z \
 make release-internal
 ```
 
 Verify an assembled release bundle before handoff:
 
 ```bash
-RELEASE_DIR=releases/0.1.2 \
+RELEASE_DIR=releases/0.1.4 \
 make verify-release
 ```
 
@@ -60,6 +60,7 @@ The workflow fails closed when:
 - `acceptance_summary.json` does not report `status = passed`
 - `acceptance_summary.json` contains warnings
 - required acceptance files are missing
+- for `0.1.3+`, required UI smoke files or `ui_summary` are missing
 - the wheel or sdist in `dist/` does not match the version in `pyproject.toml`
 - `releases/<version>/` already exists
 
@@ -69,6 +70,7 @@ The release verifier fails closed when:
 - `release_manifest.json` is missing
 - copied acceptance files are incomplete
 - copied acceptance status is not fully passed
+- for `0.1.3+`, copied UI smoke files or `ui_summary` are missing
 - manifest smoke runtime does not match the copied smoke summary
 - the bundled wheel cannot be installed cleanly with the expected version and console entrypoints
 

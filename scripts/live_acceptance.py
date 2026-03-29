@@ -193,9 +193,10 @@ def start_logged_process(
     command: list[str],
     log_path: Path,
     env: dict[str, str],
+    append: bool = False,
 ) -> ManagedProcess:
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    log_handle = log_path.open("w", encoding="utf-8")
+    log_handle = log_path.open("a" if append else "w", encoding="utf-8")
     log_handle.write(f"$ {' '.join(command)}\n")
     log_handle.flush()
     process = subprocess.Popen(
@@ -223,6 +224,40 @@ def stop_process(managed_process: ManagedProcess) -> None:
             managed_process.process.kill()
             managed_process.process.wait(timeout=5)
     managed_process.log_handle.close()
+
+
+def recycle_process(
+    *,
+    managed_process: ManagedProcess,
+    name: str,
+    command: list[str],
+    log_path: Path,
+    env: dict[str, str],
+    step_name: str,
+) -> tuple[ManagedProcess, StepRecord]:
+    if managed_process.process.poll() is None:
+        stop_process(managed_process)
+    else:
+        managed_process.log_handle.close()
+
+    started_at = time.perf_counter()
+    restarted_process = start_logged_process(
+        name=name,
+        command=command,
+        log_path=log_path,
+        env=env,
+        append=True,
+    )
+    time.sleep(0.5)
+    if restarted_process.process.poll() is not None:
+        raise LiveAcceptanceError(f"{name} process exited unexpectedly after restart. See {log_path}")
+
+    return restarted_process, StepRecord(
+        name=step_name,
+        status="passed",
+        duration_seconds=round(time.perf_counter() - started_at, 2),
+        log_path=str(log_path),
+    )
 
 
 def parse_base_url(base_url: str) -> tuple[str, int]:
@@ -277,6 +312,19 @@ def request_json(
     return response.json()
 
 
+def request_text(
+    *,
+    client: httpx.Client,
+    method: str,
+    url: str,
+    expected_status: int,
+) -> str:
+    response = client.request(method, url)
+    if response.status_code != expected_status:
+        raise LiveAcceptanceError(f"{url} returned {response.status_code}: {response.text}")
+    return response.text
+
+
 def verify_ready_payload(
     body: dict,
     *,
@@ -311,6 +359,109 @@ def evaluate_smoke_duration(duration_seconds: float, max_duration_seconds: float
     )
 
 
+def run_ui_smoke(
+    *,
+    client: httpx.Client,
+    base_url: str,
+    run_dir: Path,
+) -> tuple[list[StepRecord], dict]:
+    steps: list[StepRecord] = []
+    base = base_url.rstrip("/")
+
+    ui_index_started = time.perf_counter()
+    ui_index_body = request_text(
+        client=client,
+        method="GET",
+        url=f"{base}/ui",
+        expected_status=200,
+    )
+    if "id=\"app-shell\"" not in ui_index_body or "id=\"connection-panel\"" not in ui_index_body:
+        raise LiveAcceptanceError("/ui did not include the expected operator shell markers.")
+    ui_index_path = run_dir / "ui_index.html"
+    ui_index_path.write_text(ui_index_body, encoding="utf-8")
+    steps.append(
+        StepRecord(
+            name="ui-index",
+            status="passed",
+            duration_seconds=round(time.perf_counter() - ui_index_started, 2),
+            log_path=str(ui_index_path),
+        )
+    )
+
+    ui_meta_started = time.perf_counter()
+    ui_meta_body = request_json(
+        client=client,
+        method="GET",
+        url=f"{base}/ui/meta.json",
+        expected_status=200,
+    )
+    if not ui_meta_body.get("app_env") or not ui_meta_body.get("default_api_base_url"):
+        raise LiveAcceptanceError("/ui/meta.json did not include app_env and default_api_base_url.")
+    ui_meta_path = run_dir / "ui_meta.json"
+    write_json(ui_meta_path, ui_meta_body)
+    steps.append(
+        StepRecord(
+            name="ui-meta",
+            status="passed",
+            duration_seconds=round(time.perf_counter() - ui_meta_started, 2),
+            log_path=str(ui_meta_path),
+        )
+    )
+
+    ui_styles_started = time.perf_counter()
+    ui_styles_body = request_text(
+        client=client,
+        method="GET",
+        url=f"{base}/ui/assets/styles.css",
+        expected_status=200,
+    )
+    if ".environment-banner" not in ui_styles_body:
+        raise LiveAcceptanceError("/ui/assets/styles.css did not include the expected UI selector.")
+    ui_styles_path = run_dir / "ui_styles.css"
+    ui_styles_path.write_text(ui_styles_body, encoding="utf-8")
+    steps.append(
+        StepRecord(
+            name="ui-styles",
+            status="passed",
+            duration_seconds=round(time.perf_counter() - ui_styles_started, 2),
+            log_path=str(ui_styles_path),
+        )
+    )
+
+    ui_app_started = time.perf_counter()
+    ui_app_body = request_text(
+        client=client,
+        method="GET",
+        url=f"{base}/ui/assets/app.js",
+        expected_status=200,
+    )
+    if "async function apiRequest" not in ui_app_body:
+        raise LiveAcceptanceError("/ui/assets/app.js did not include the expected request wrapper marker.")
+    ui_app_path = run_dir / "ui_app.js"
+    ui_app_path.write_text(ui_app_body, encoding="utf-8")
+    steps.append(
+        StepRecord(
+            name="ui-app",
+            status="passed",
+            duration_seconds=round(time.perf_counter() - ui_app_started, 2),
+            log_path=str(ui_app_path),
+        )
+    )
+
+    return steps, {
+        "app_env": ui_meta_body["app_env"],
+        "ui_route": {"status": "passed"},
+        "ui_meta": {
+            "status": "passed",
+            "default_api_base_url": ui_meta_body["default_api_base_url"],
+        },
+        "assets": {
+            "styles.css": {"status": "passed"},
+            "app.js": {"status": "passed"},
+        },
+    }
+
+
 def run_acceptance(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     api_key = require_api_key(args.api_key)
@@ -321,6 +472,7 @@ def run_acceptance(argv: list[str] | None = None) -> int:
     acceptance_log_path = run_dir / "acceptance.log"
     steps: list[StepRecord] = []
     warnings: list[str] = []
+    ui_summary: dict | None = None
     api_process: ManagedProcess | None = None
     worker_process: ManagedProcess | None = None
 
@@ -481,6 +633,23 @@ def run_acceptance(argv: list[str] | None = None) -> int:
             )
             write_json(run_dir / "ready_recovered.json", last_ready_body or {})
 
+            worker_process, worker_restart_step = recycle_process(
+                managed_process=worker_process,
+                name="worker",
+                command=[sys.executable, "-m", "taxsense_nigeria.workers"],
+                log_path=run_dir / "worker.log",
+                env=child_env,
+                step_name="worker-recycle-after-redis",
+            )
+            steps.append(worker_restart_step)
+
+            ui_steps, ui_summary = run_ui_smoke(
+                client=client,
+                base_url=args.base_url,
+                run_dir=run_dir,
+            )
+            steps.extend(ui_steps)
+
         smoke_step = run_logged_command(
             command=[
                 sys.executable,
@@ -531,12 +700,17 @@ def run_acceptance(argv: list[str] | None = None) -> int:
             "warnings": warnings,
             "steps": [asdict(step) for step in steps],
             "smoke_summary": smoke_summary,
+            "ui_summary": ui_summary,
             "artifacts": {
                 "api_log": str(run_dir / "api.log"),
                 "worker_log": str(run_dir / "worker.log"),
                 "smoke_log": str(run_dir / "smoke_run.log"),
                 "explain_log": str(run_dir / "explain_review_issues.log"),
                 "plan_output": str(run_dir / "review_issues_plan.txt"),
+                "ui_index": str(run_dir / "ui_index.html"),
+                "ui_meta": str(run_dir / "ui_meta.json"),
+                "ui_styles": str(run_dir / "ui_styles.css"),
+                "ui_app": str(run_dir / "ui_app.js"),
             },
         }
         write_json(summary_path, summary)

@@ -4,7 +4,9 @@ const POLL_INTERVAL_MS = 2000;
 const MAX_RECENTS = 8;
 
 const SOURCE_FORMATS = ["AUTO", "CSV", "PDF"];
-const TAXPAYER_TYPES = ["COMPANY", "INDIVIDUAL"];
+const TAXPAYER_TYPES = ["COMPANY"];
+const UPLOAD_STATUSES = ["queued", "processing", "completed", "completed_with_errors", "failed"];
+const JOB_STATUSES = ["queued", "running", "completed", "completed_with_errors", "failed"];
 const RESIDENCY_STATUSES = ["RESIDENT", "NON_RESIDENT"];
 const REPORT_STATUSES = ["complete", "incomplete", "failed"];
 const CLASSIFICATION_LABELS = [
@@ -99,6 +101,12 @@ async function initApp() {
 
 function populateStaticSelects() {
   fillSelect("upload-source-format", SOURCE_FORMATS);
+  fillSelect("upload-list-status", ["", ...UPLOAD_STATUSES], {
+    labels: { "": "All upload statuses" },
+  });
+  fillSelect("job-list-status", ["", ...JOB_STATUSES], {
+    labels: { "": "All job statuses" },
+  });
   fillSelect("profile-taxpayer-type", TAXPAYER_TYPES);
   fillSelect("profile-residency-status", RESIDENCY_STATUSES);
   fillSelect("profile-update-residency-status", ["", ...RESIDENCY_STATUSES], {
@@ -206,6 +214,16 @@ function bindUploads() {
 
   byId("poll-job-button").addEventListener("click", () => {
     startJobPolling(byId("job-lookup-id").value.trim());
+  });
+
+  byId("upload-list-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    await loadUploadList();
+  });
+
+  byId("job-list-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    await loadJobList();
   });
 }
 
@@ -521,6 +539,22 @@ function bindGlobalActions() {
       return;
     }
 
+    const uploadUse = event.target.closest("[data-upload-use]");
+    if (uploadUse) {
+      setActiveTab("uploads");
+      byId("upload-lookup-id").value = uploadUse.dataset.uploadUse;
+      await loadUploadDetail(uploadUse.dataset.uploadUse);
+      return;
+    }
+
+    const jobUse = event.target.closest("[data-job-use]");
+    if (jobUse) {
+      setActiveTab("uploads");
+      byId("job-lookup-id").value = jobUse.dataset.jobUse;
+      await loadJobDetail(jobUse.dataset.jobUse);
+      return;
+    }
+
     const retryPoll = event.target.closest("[data-retry-poll]");
     if (retryPoll) {
       const kind = retryPoll.dataset.retryPoll;
@@ -638,6 +672,33 @@ async function loadJobDetail(jobId) {
   } catch (error) {
     renderErrorCard("upload-job-result", normalizeError(error));
     return null;
+  }
+}
+
+async function loadUploadList() {
+  const query = new URLSearchParams();
+  appendQuery(query, "status", byId("upload-list-status").value);
+  query.set("limit", "20");
+  query.set("offset", "0");
+  try {
+    const response = await apiRequest(`/internal/uploads?${query.toString()}`);
+    renderUploadList(response.data);
+  } catch (error) {
+    renderErrorCard("upload-list-result", normalizeError(error));
+  }
+}
+
+async function loadJobList() {
+  const query = new URLSearchParams();
+  appendQuery(query, "status", byId("job-list-status").value);
+  appendQuery(query, "upload_id", byId("job-list-upload-id").value);
+  query.set("limit", "20");
+  query.set("offset", "0");
+  try {
+    const response = await apiRequest(`/internal/jobs?${query.toString()}`);
+    renderJobList(response.data);
+  } catch (error) {
+    renderErrorCard("job-list-result", normalizeError(error));
   }
 }
 
@@ -1054,6 +1115,59 @@ function renderTransactions(data) {
       { label: "Offset", value: String(data.offset) },
     ],
     body: table,
+    rawData: data,
+  });
+}
+
+function renderUploadList(data) {
+  const rows = (data.items || [])
+    .map(
+      (item) => `
+        <tr>
+          <td>${escapeHtml(item.file_name)}</td>
+          <td>${renderBadge(item.status, item.status)}</td>
+          <td>${escapeHtml(item.source_format)}</td>
+          <td>${escapeHtml(item.created_at)}</td>
+          <td class="action-cluster">
+            <button type="button" class="copy-button" data-upload-use="${escapeHtml(item.id)}">Open</button>
+            <button type="button" class="copy-button" data-copy-value="${escapeHtml(item.id)}">Copy ID</button>
+          </td>
+        </tr>
+      `,
+    )
+    .join("");
+  renderResultCard("upload-list-result", {
+    title: "Uploads",
+    metadata: [{ label: "Count", value: String((data.items || []).length) }],
+    body: rows
+      ? `<table class="data-table"><thead><tr><th>File</th><th>Status</th><th>Format</th><th>Created</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table>`
+      : `<p class="helper-text">No uploads matched the current filter.</p>`,
+    rawData: data,
+  });
+}
+
+function renderJobList(data) {
+  const rows = (data.items || [])
+    .map(
+      (item) => `
+        <tr>
+          <td>${renderBadge(item.status, item.status)}</td>
+          <td>${escapeHtml(item.current_step || "Not reported")}</td>
+          <td>${escapeHtml(item.created_at)}</td>
+          <td class="action-cluster">
+            <button type="button" class="copy-button" data-job-use="${escapeHtml(item.id)}">Open</button>
+            <button type="button" class="copy-button" data-copy-value="${escapeHtml(item.id)}">Copy ID</button>
+          </td>
+        </tr>
+      `,
+    )
+    .join("");
+  renderResultCard("job-list-result", {
+    title: "Jobs",
+    metadata: [{ label: "Count", value: String((data.items || []).length) }],
+    body: rows
+      ? `<table class="data-table"><thead><tr><th>Status</th><th>Step</th><th>Created</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table>`
+      : `<p class="helper-text">No jobs matched the current filter.</p>`,
     rawData: data,
   });
 }

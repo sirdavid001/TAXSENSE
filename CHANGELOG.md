@@ -2,10 +2,42 @@
 
 ## Unreleased
 
-Internal operator UI served by FastAPI.
+No unreleased entries.
+
+## 0.1.5 - 2026-03-29
+
+Actor-role enforcement, local backup tooling, and built-in CI automation.
+
+- Added optional server-side actor allowlisting and role enforcement through `INTERNAL_ACTOR_ROLES_JSON`.
+- Added role-gated route protection for uploads, classifications, reviews, tax-report operations, and exports while keeping the default unconfigured dev flow backward-compatible.
+- Added local backup and restore tooling for the Docker-backed Postgres and object-storage stack:
+  - `make backup-local`
+  - `make restore-local`
+- Added built-in GitHub Actions workflows for:
+  - test + package validation
+  - manual Docker-backed live acceptance
+
+## 0.1.4 - 2026-03-29
+
+Operator browse APIs, UI scope alignment, and hardened runtime acceptance.
+
+- Added internal browse endpoints for uploads and ingestion jobs:
+  - `GET /internal/uploads`
+  - `GET /internal/jobs`
+- Extended the packaged operator UI so uploads and jobs can be browsed directly from the console instead of relying only on browser-local recent activity.
+- Aligned the operator console with the current tax-report support boundary by limiting the UI taxpayer type selector to `COMPANY`.
+- Hardened the live acceptance runner so it always recycles the worker after the intentional Redis outage drill before smoke begins.
+- Hardened internal release bundle assembly and verification so `0.1.3+` bundles must include the UI smoke artifacts and `ui_summary` alongside the runtime evidence set.
+- Accepted `0.1.4` baseline evidence is captured in `logs/live_acceptance_20260329T113006Z/`.
+
+## 0.1.3 - 2026-03-29
+
+Internal operator UI baseline and UI-aware runtime sign-off.
 
 - Added a packaged `/ui` operator console for uploads, review, reports, supplemental inputs, and exports.
 - Added browser-local connection settings, recent activity tracking, raw JSON debug toggles, environment bannering, and copy-ID actions.
+- Extended Docker-backed live acceptance to validate `/ui`, `/ui/meta.json`, and the packaged UI assets in the accepted runtime bundle.
+- Accepted `0.1.3` baseline evidence is captured in `logs/live_acceptance_20260329T110547Z/`.
 
 ## 0.1.2 - 2026-03-29
 

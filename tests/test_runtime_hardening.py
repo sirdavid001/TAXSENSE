@@ -422,3 +422,220 @@ def test_live_acceptance_docker_preflight_fails_when_compose_is_unavailable(monk
     assert step.status == "failed"
     assert "docker compose" in (step.detail or "")
     assert "docker compose plugin missing" in log_path.read_text(encoding="utf-8")
+
+
+def test_live_acceptance_ui_smoke_writes_artifacts_and_summary(tmp_path) -> None:
+    module = _load_script_module("live_acceptance")
+
+    class FakeResponse:
+        def __init__(self, status_code: int, text: str, payload: dict | None = None) -> None:
+            self.status_code = status_code
+            self.text = text
+            self._payload = payload
+
+        def json(self) -> dict:
+            assert self._payload is not None
+            return self._payload
+
+    class FakeClient:
+        def request(self, method: str, url: str):
+            assert method == "GET"
+            if url.endswith("/ui"):
+                return FakeResponse(200, '<main id="app-shell"><section id="connection-panel"></section></main>')
+            if url.endswith("/ui/meta.json"):
+                return FakeResponse(
+                    200,
+                    '{"app_env":"development","default_api_base_url":"http://127.0.0.1:8000"}',
+                    payload={
+                        "app_env": "development",
+                        "default_api_base_url": "http://127.0.0.1:8000",
+                    },
+                )
+            if url.endswith("/ui/assets/styles.css"):
+                return FakeResponse(200, ".environment-banner { color: white; }")
+            if url.endswith("/ui/assets/app.js"):
+                return FakeResponse(200, "async function apiRequest() { return true; }")
+            raise AssertionError(f"unexpected url: {url}")
+
+    steps, ui_summary = module.run_ui_smoke(
+        client=FakeClient(),
+        base_url="http://127.0.0.1:8000",
+        run_dir=tmp_path,
+    )
+
+    assert [step.name for step in steps] == ["ui-index", "ui-meta", "ui-styles", "ui-app"]
+    assert ui_summary == {
+        "app_env": "development",
+        "ui_route": {"status": "passed"},
+        "ui_meta": {
+            "status": "passed",
+            "default_api_base_url": "http://127.0.0.1:8000",
+        },
+        "assets": {
+            "styles.css": {"status": "passed"},
+            "app.js": {"status": "passed"},
+        },
+    }
+    assert (tmp_path / "ui_index.html").read_text(encoding="utf-8").startswith("<main")
+    assert json.loads((tmp_path / "ui_meta.json").read_text(encoding="utf-8"))["app_env"] == "development"
+    assert ".environment-banner" in (tmp_path / "ui_styles.css").read_text(encoding="utf-8")
+    assert "async function apiRequest" in (tmp_path / "ui_app.js").read_text(encoding="utf-8")
+
+
+def test_live_acceptance_ui_smoke_fails_when_expected_markers_are_missing(tmp_path) -> None:
+    module = _load_script_module("live_acceptance")
+
+    class FakeResponse:
+        def __init__(self, status_code: int, text: str, payload: dict | None = None) -> None:
+            self.status_code = status_code
+            self.text = text
+            self._payload = payload
+
+        def json(self) -> dict:
+            assert self._payload is not None
+            return self._payload
+
+    class FakeClient:
+        def request(self, method: str, url: str):
+            assert method == "GET"
+            if url.endswith("/ui"):
+                return FakeResponse(200, "<main>missing markers</main>")
+            raise AssertionError(f"unexpected url: {url}")
+
+    with pytest.raises(module.LiveAcceptanceError, match="/ui did not include the expected operator shell markers"):
+        module.run_ui_smoke(
+            client=FakeClient(),
+            base_url="http://127.0.0.1:8000",
+            run_dir=tmp_path,
+        )
+
+
+def test_live_acceptance_recycles_worker_when_it_exits(monkeypatch, tmp_path) -> None:
+    module = _load_script_module("live_acceptance")
+
+    class FakeProcess:
+        def __init__(self, returncode: int | None) -> None:
+            self._returncode = returncode
+
+        def poll(self) -> int | None:
+            return self._returncode
+
+    class FakeHandle:
+        def __init__(self) -> None:
+            self.closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
+    crashed_process = module.ManagedProcess(
+        name="worker",
+        process=FakeProcess(1),
+        log_path=tmp_path / "worker.log",
+        log_handle=FakeHandle(),
+    )
+    restarted_process = module.ManagedProcess(
+        name="worker",
+        process=FakeProcess(None),
+        log_path=tmp_path / "worker.log",
+        log_handle=FakeHandle(),
+    )
+
+    start_calls: list[dict] = []
+
+    def fake_start_logged_process(*, name: str, command: list[str], log_path: Path, env: dict[str, str], append: bool = False):
+        start_calls.append(
+            {
+                "name": name,
+                "command": command,
+                "log_path": log_path,
+                "env": env,
+                "append": append,
+            }
+        )
+        return restarted_process
+
+    monkeypatch.setattr(module, "start_logged_process", fake_start_logged_process)
+    monkeypatch.setattr(module.time, "sleep", lambda _: None)
+
+    next_process, restart_step = module.recycle_process(
+        managed_process=crashed_process,
+        name="worker",
+        command=["python", "-m", "taxsense_nigeria.workers"],
+        log_path=tmp_path / "worker.log",
+        env={"REDIS_URL": "redis://localhost:6379/0"},
+        step_name="worker-recycle-after-redis",
+    )
+
+    assert next_process is restarted_process
+    assert restart_step.name == "worker-recycle-after-redis"
+    assert restart_step.status == "passed"
+    assert crashed_process.log_handle.closed is True
+    assert start_calls == [
+        {
+            "name": "worker",
+            "command": ["python", "-m", "taxsense_nigeria.workers"],
+            "log_path": tmp_path / "worker.log",
+            "env": {"REDIS_URL": "redis://localhost:6379/0"},
+            "append": True,
+        }
+    ]
+
+
+def test_live_acceptance_recycles_worker_when_it_is_still_running(monkeypatch, tmp_path) -> None:
+    module = _load_script_module("live_acceptance")
+
+    class FakeProcess:
+        def __init__(self, returncode: int | None) -> None:
+            self._returncode = returncode
+
+        def poll(self) -> int | None:
+            return self._returncode
+
+    class FakeHandle:
+        def close(self) -> None:
+            return None
+
+    running_process = module.ManagedProcess(
+        name="worker",
+        process=FakeProcess(None),
+        log_path=tmp_path / "worker.log",
+        log_handle=FakeHandle(),
+    )
+    restarted_process = module.ManagedProcess(
+        name="worker",
+        process=FakeProcess(None),
+        log_path=tmp_path / "worker.log",
+        log_handle=FakeHandle(),
+    )
+
+    recorded_stop = {"called": False}
+
+    def fake_stop_process(managed_process) -> None:
+        assert managed_process is running_process
+        recorded_stop["called"] = True
+
+    def fake_start_logged_process(*, name: str, command: list[str], log_path: Path, env: dict[str, str], append: bool = False):
+        assert name == "worker"
+        assert command == ["python", "-m", "taxsense_nigeria.workers"]
+        assert log_path == tmp_path / "worker.log"
+        assert env == {"REDIS_URL": "redis://localhost:6379/0"}
+        assert append is True
+        return restarted_process
+
+    monkeypatch.setattr(module, "stop_process", fake_stop_process)
+    monkeypatch.setattr(module, "start_logged_process", fake_start_logged_process)
+    monkeypatch.setattr(module.time, "sleep", lambda _: None)
+
+    next_process, restart_step = module.recycle_process(
+        managed_process=running_process,
+        name="worker",
+        command=["python", "-m", "taxsense_nigeria.workers"],
+        log_path=tmp_path / "worker.log",
+        env={"REDIS_URL": "redis://localhost:6379/0"},
+        step_name="worker-recycle-after-redis",
+    )
+
+    assert recorded_stop["called"] is True
+    assert next_process is restarted_process
+    assert restart_step.name == "worker-recycle-after-redis"
+    assert restart_step.status == "passed"

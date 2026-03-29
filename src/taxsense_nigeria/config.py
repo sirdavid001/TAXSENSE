@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+from functools import cached_property
 from functools import lru_cache
 
 from pydantic import Field, field_validator
@@ -31,6 +33,7 @@ class Settings(BaseSettings):
         alias="EXPORT_RUNNING_STALE_TIMEOUT_MINUTES",
     )
     export_zip_compression_level: int = Field(default=6, alias="EXPORT_ZIP_COMPRESSION_LEVEL")
+    internal_actor_roles_json: str = Field(default="", alias="INTERNAL_ACTOR_ROLES_JSON")
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -77,6 +80,32 @@ class Settings(BaseSettings):
     @property
     def requires_external_ingestion_dependencies(self) -> bool:
         return self.app_env not in {"testing"}
+
+    @cached_property
+    def internal_actor_roles_map(self) -> dict[str, frozenset[str]]:
+        raw = self.internal_actor_roles_json.strip()
+        if not raw:
+            return {}
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ValueError("INTERNAL_ACTOR_ROLES_JSON must be valid JSON") from exc
+        if not isinstance(parsed, dict):
+            raise ValueError("INTERNAL_ACTOR_ROLES_JSON must be a JSON object")
+
+        normalized: dict[str, frozenset[str]] = {}
+        for actor_id, roles in parsed.items():
+            if not isinstance(actor_id, str) or not actor_id.strip():
+                raise ValueError("INTERNAL_ACTOR_ROLES_JSON actor IDs must be non-empty strings")
+            if not isinstance(roles, list) or not roles:
+                raise ValueError("INTERNAL_ACTOR_ROLES_JSON roles must be non-empty arrays")
+            normalized_roles: set[str] = set()
+            for role in roles:
+                if not isinstance(role, str) or not role.strip():
+                    raise ValueError("INTERNAL_ACTOR_ROLES_JSON roles must be non-empty strings")
+                normalized_roles.add(role.strip().lower())
+            normalized[actor_id.strip()] = frozenset(normalized_roles)
+        return normalized
 
 
 @lru_cache(maxsize=1)

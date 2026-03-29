@@ -48,19 +48,33 @@ def _write_dist_files(dist_dir: Path, version: str = "0.1.0") -> None:
 def _write_acceptance_bundle(
     acceptance_dir: Path,
     *,
+    version: str = "0.1.0",
     status: str = "passed",
     warnings: list[str] | None = None,
     include_required_files: bool = True,
+    include_ui_files: bool = False,
+    include_ui_summary: bool = False,
 ) -> None:
     acceptance_dir.mkdir(parents=True, exist_ok=True)
+    acceptance_summary = {
+        "status": status,
+        "warnings": warnings or [],
+    }
+    if include_ui_summary:
+        acceptance_summary["ui_summary"] = {
+            "app_env": "development",
+            "ui_route": {"status": "passed"},
+            "ui_meta": {
+                "status": "passed",
+                "default_api_base_url": "http://127.0.0.1:8000",
+            },
+            "assets": {
+                "styles.css": {"status": "passed"},
+                "app.js": {"status": "passed"},
+            },
+        }
     (acceptance_dir / "acceptance_summary.json").write_text(
-        json.dumps(
-            {
-                "status": status,
-                "warnings": warnings or [],
-            }
-        )
-        + "\n",
+        json.dumps(acceptance_summary) + "\n",
         encoding="utf-8",
     )
     (acceptance_dir / "smoke_summary.json").write_text(
@@ -69,6 +83,9 @@ def _write_acceptance_bundle(
     )
     if include_required_files:
         for file_name in ("review_issues_plan.txt", "api.log", "worker.log"):
+            (acceptance_dir / file_name).write_text(f"{file_name}\n", encoding="utf-8")
+    if include_ui_files:
+        for file_name in ("ui_index.html", "ui_meta.json", "ui_styles.css", "ui_app.js"):
             (acceptance_dir / file_name).write_text(f"{file_name}\n", encoding="utf-8")
 
 
@@ -116,7 +133,7 @@ def test_release_bundle_rejects_failed_acceptance_summary(tmp_path) -> None:
     _write_acceptance_bundle(acceptance_dir, status="failed")
 
     with pytest.raises(module.ReleaseBundleError, match="status is not 'passed'"):
-        module.validate_acceptance_bundle(acceptance_dir)
+        module.validate_acceptance_bundle(acceptance_dir, version="0.1.0")
 
 
 def test_release_bundle_rejects_acceptance_warnings(tmp_path) -> None:
@@ -125,7 +142,7 @@ def test_release_bundle_rejects_acceptance_warnings(tmp_path) -> None:
     _write_acceptance_bundle(acceptance_dir, warnings=["slow smoke"])
 
     with pytest.raises(module.ReleaseBundleError, match="contains warnings"):
-        module.validate_acceptance_bundle(acceptance_dir)
+        module.validate_acceptance_bundle(acceptance_dir, version="0.1.0")
 
 
 def test_release_bundle_rejects_missing_required_acceptance_files(tmp_path) -> None:
@@ -134,7 +151,37 @@ def test_release_bundle_rejects_missing_required_acceptance_files(tmp_path) -> N
     _write_acceptance_bundle(acceptance_dir, include_required_files=False)
 
     with pytest.raises(module.ReleaseBundleError, match="missing required files"):
-        module.validate_acceptance_bundle(acceptance_dir)
+        module.validate_acceptance_bundle(acceptance_dir, version="0.1.0")
+
+
+def test_release_bundle_requires_ui_acceptance_files_for_0_1_3(tmp_path) -> None:
+    module = _load_script_module("release_bundle")
+    acceptance_dir = tmp_path / "acceptance_bundle"
+    _write_acceptance_bundle(
+        acceptance_dir,
+        version="0.1.3",
+        include_required_files=True,
+        include_ui_summary=True,
+        include_ui_files=False,
+    )
+
+    with pytest.raises(module.ReleaseBundleError, match="ui_index.html"):
+        module.validate_acceptance_bundle(acceptance_dir, version="0.1.3")
+
+
+def test_release_bundle_requires_ui_summary_for_0_1_3(tmp_path) -> None:
+    module = _load_script_module("release_bundle")
+    acceptance_dir = tmp_path / "acceptance_bundle"
+    _write_acceptance_bundle(
+        acceptance_dir,
+        version="0.1.3",
+        include_required_files=True,
+        include_ui_files=True,
+        include_ui_summary=False,
+    )
+
+    with pytest.raises(module.ReleaseBundleError, match="ui_summary"):
+        module.validate_acceptance_bundle(acceptance_dir, version="0.1.3")
 
 
 def test_release_bundle_rejects_missing_versioned_dist_artifacts(tmp_path) -> None:

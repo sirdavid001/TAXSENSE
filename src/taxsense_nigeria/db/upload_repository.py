@@ -98,6 +98,19 @@ class UploadRepository:
     async def get_upload(self, upload_id: UUID) -> StatementUpload | None:
         return await self.session.get(StatementUpload, upload_id)
 
+    async def list_uploads(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        status: str | None,
+    ) -> list[StatementUpload]:
+        statement = select(StatementUpload).order_by(StatementUpload.created_at.desc()).limit(limit).offset(offset)
+        if status is not None:
+            statement = statement.where(StatementUpload.status == status)
+        result = await self.session.execute(statement)
+        return list(result.scalars())
+
     async def count_review_required_rows(self, upload_id: UUID) -> int:
         statement = (
             select(func.count())
@@ -113,6 +126,22 @@ class UploadRepository:
 
     async def get_job(self, job_id: UUID) -> IngestionJob | None:
         return await self.session.get(IngestionJob, job_id)
+
+    async def list_jobs(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        status: str | None,
+        upload_id: UUID | None,
+    ) -> list[IngestionJob]:
+        statement = select(IngestionJob).order_by(IngestionJob.created_at.desc()).limit(limit).offset(offset)
+        if status is not None:
+            statement = statement.where(IngestionJob.status == status)
+        if upload_id is not None:
+            statement = statement.where(IngestionJob.upload_id == upload_id)
+        result = await self.session.execute(statement)
+        return list(result.scalars())
 
     async def get_upload_with_job(self, upload_id: UUID, job_id: UUID) -> tuple[StatementUpload, IngestionJob] | None:
         upload = await self.get_upload(upload_id)

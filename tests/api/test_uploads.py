@@ -129,3 +129,58 @@ async def test_csv_upload_processes_and_transactions_become_visible(
     assert summary["parsed_rows"] == 2
     assert summary["failed_rows"] == 0
     assert summary["parser_version"] == "v1"
+
+
+@pytest.mark.asyncio
+async def test_upload_list_returns_created_uploads(client) -> None:
+    first = await client.post(
+        "/internal/uploads",
+        headers={"X-Internal-API-Key": "test-internal-key"},
+        files={"file": ("statement-a.csv", CSV_CONTENT, "text/csv")},
+        data={"source_format": "AUTO"},
+    )
+    second = await client.post(
+        "/internal/uploads",
+        headers={"X-Internal-API-Key": "test-internal-key"},
+        files={"file": ("statement-b.csv", CSV_CONTENT, "text/csv")},
+        data={"source_format": "AUTO"},
+    )
+
+    response = await client.get(
+        "/internal/uploads?limit=20&offset=0&status=queued",
+        headers={"X-Internal-API-Key": "test-internal-key"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    returned_ids = [item["id"] for item in body["items"]]
+    assert first.json()["upload_id"] in returned_ids
+    assert second.json()["upload_id"] in returned_ids
+    assert body["limit"] == 20
+    assert body["offset"] == 0
+    assert all(item["status"] == "queued" for item in body["items"])
+
+
+@pytest.mark.asyncio
+async def test_job_list_filters_by_upload_id(client) -> None:
+    create = await client.post(
+        "/internal/uploads",
+        headers={"X-Internal-API-Key": "test-internal-key"},
+        files={"file": ("statement.csv", CSV_CONTENT, "text/csv")},
+        data={"source_format": "AUTO"},
+    )
+    upload_id = create.json()["upload_id"]
+    job_id = create.json()["job_id"]
+
+    response = await client.get(
+        f"/internal/jobs?limit=20&offset=0&upload_id={upload_id}&status=queued",
+        headers={"X-Internal-API-Key": "test-internal-key"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["limit"] == 20
+    assert body["offset"] == 0
+    assert [item["id"] for item in body["items"]] == [job_id]
+    assert body["items"][0]["upload_id"] == upload_id
+    assert body["items"][0]["status"] == "queued"

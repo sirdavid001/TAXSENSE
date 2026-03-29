@@ -82,6 +82,38 @@ class UploadDetailResponse(BaseModel):
         )
 
 
+class UploadListItemResponse(BaseModel):
+    id: UUID
+    file_name: str
+    source_format: str
+    status: str
+    total_rows: int
+    classified_rows: int
+    warning_count: int
+    statement_reference: str | None
+    created_at: datetime
+
+    @classmethod
+    def from_model(cls, model: StatementUpload) -> "UploadListItemResponse":
+        return cls(
+            id=model.id,
+            file_name=model.file_name,
+            source_format=model.source_format,
+            status=model.status,
+            total_rows=model.total_rows,
+            classified_rows=model.classified_rows,
+            warning_count=model.warning_count,
+            statement_reference=model.statement_reference,
+            created_at=model.created_at,
+        )
+
+
+class UploadListResponse(BaseModel):
+    items: list[UploadListItemResponse]
+    limit: int
+    offset: int
+
+
 class IngestionJobResponse(BaseModel):
     id: UUID
     upload_id: UUID
@@ -120,6 +152,12 @@ class IngestionJobResponse(BaseModel):
             completed_at=model.completed_at,
             created_at=model.created_at,
         )
+
+
+class IngestionJobListResponse(BaseModel):
+    items: list[IngestionJobResponse]
+    limit: int
+    offset: int
 
 
 class UploadTransactionResponse(BaseModel):

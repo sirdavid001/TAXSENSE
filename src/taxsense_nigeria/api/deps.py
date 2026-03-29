@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 
 from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +17,13 @@ from taxsense_nigeria.service.review_service import ReviewService
 from taxsense_nigeria.service.tax_service import TaxService
 from taxsense_nigeria.service.upload_service import UploadService
 from taxsense_nigeria.workers.queue import QueueClient
+
+
+@dataclass(frozen=True, slots=True)
+class ActorContext:
+    actor_id: str
+    roles: frozenset[str]
+    roles_enforced: bool
 
 
 def get_settings_dependency(request: Request) -> Settings:
@@ -56,15 +64,66 @@ async def require_internal_api_key(
         )
 
 
-async def require_actor_id(
+async def require_actor_context(
     x_actor_id: str | None = Header(default=None, alias="X-Actor-ID"),
-) -> str:
+    settings: Settings = Depends(get_settings_dependency),
+) -> ActorContext:
+    roles_map = settings.internal_actor_roles_map
     if x_actor_id is None or not x_actor_id.strip():
+        if not roles_map:
+            return ActorContext(actor_id="", roles=frozenset(), roles_enforced=False)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"error": "missing_actor_id", "message": "X-Actor-ID is required"},
         )
-    return x_actor_id.strip()
+
+    actor_id = x_actor_id.strip()
+    if not roles_map:
+        return ActorContext(actor_id=actor_id, roles=frozenset(), roles_enforced=False)
+
+    actor_roles = roles_map.get(actor_id)
+    if actor_roles is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error": "unknown_actor_id",
+                "message": "Actor is not authorized for this environment",
+                "actor_id": actor_id,
+            },
+        )
+    return ActorContext(actor_id=actor_id, roles=actor_roles, roles_enforced=True)
+
+
+async def require_actor_id(
+    actor: ActorContext = Depends(require_actor_context),
+) -> str:
+    return actor.actor_id
+
+
+def require_roles(*required_roles: str):
+    normalized_required_roles = tuple(role.strip().lower() for role in required_roles if role.strip())
+    if not normalized_required_roles:
+        raise ValueError("require_roles requires at least one role")
+
+    async def dependency(
+        actor: ActorContext = Depends(require_actor_context),
+    ) -> ActorContext:
+        if not actor.roles_enforced:
+            return actor
+        if "admin" in actor.roles or actor.roles.intersection(normalized_required_roles):
+            return actor
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error": "insufficient_actor_role",
+                "message": "Actor lacks a required role for this operation",
+                "actor_id": actor.actor_id,
+                "required_roles": list(normalized_required_roles),
+                "actor_roles": sorted(actor.roles),
+            },
+        )
+
+    return dependency
 
 
 async def get_classification_service(

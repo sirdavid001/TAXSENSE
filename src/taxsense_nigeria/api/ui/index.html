@@ -172,6 +172,33 @@
             </article>
           </div>
 
+          <article class="panel">
+            <div class="panel-heading compact">
+              <p class="eyebrow">Browse</p>
+              <h2>Recent uploads and jobs</h2>
+            </div>
+            <div class="section-grid">
+              <form id="upload-list-form" class="stack-form compact-gap">
+                <label>
+                  <span>Upload status filter</span>
+                  <select id="upload-list-status"></select>
+                </label>
+                <button type="submit" class="button button-ghost">Load uploads</button>
+              </form>
+              <form id="job-list-form" class="stack-form compact-gap">
+                <label>
+                  <span>Job status filter</span>
+                  <select id="job-list-status"></select>
+                </label>
+                <label>
+                  <span>Upload ID filter</span>
+                  <input id="job-list-upload-id" type="text" placeholder="Optional upload UUID" />
+                </label>
+                <button type="submit" class="button button-ghost">Load jobs</button>
+              </form>
+            </div>
+          </article>
+
           <div id="upload-create-result" class="result-panel">
             <div class="result-card result-card-placeholder">Upload creation results will appear here.</div>
             <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
@@ -186,6 +213,14 @@
           </div>
           <div id="upload-transactions-result" class="result-panel">
             <div class="result-card result-card-placeholder">Upload transactions will appear here.</div>
+            <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
+          </div>
+          <div id="upload-list-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Upload browse results will appear here.</div>
+            <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
+          </div>
+          <div id="job-list-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Job browse results will appear here.</div>
             <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
           </div>
         </section>
