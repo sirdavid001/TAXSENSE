@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TaxSense Nigeria Operator Console</title>
+    <link rel="stylesheet" href="/ui/assets/styles.css" />
+    <script src="/ui/assets/app.js" defer></script>
+  </head>
+  <body>
+    <div id="environment-banner" class="environment-banner environment-unknown">
+      <span class="banner-label">ENV</span>
+      <span id="environment-banner-value">UNKNOWN</span>
+    </div>
+    <div id="toast" class="toast" hidden></div>
+    <main id="app-shell" class="app-shell">
+      <aside class="sidebar">
+        <section id="connection-panel" class="panel connection-panel">
+          <div class="panel-heading">
+            <p class="eyebrow">Operator Access</p>
+            <h1>TaxSense Console</h1>
+            <p class="lede">
+              A focused internal workspace for upload tracking, review resolution, report operations,
+              supplemental inputs, and exports.
+            </p>
+          </div>
+          <form id="connection-form" class="stack-form">
+            <label>
+              <span>API base URL</span>
+              <input id="connection-base-url" name="base_url" type="url" placeholder="http://localhost:8000" />
+            </label>
+            <label>
+              <span>Internal API key</span>
+              <input id="connection-api-key" name="api_key" type="password" placeholder="dev-internal-key" />
+            </label>
+            <label>
+              <span>Actor ID</span>
+              <input id="connection-actor-id" name="actor_id" type="text" placeholder="ops-reviewer-1" />
+            </label>
+            <label>
+              <span>Request ID prefix</span>
+              <input id="connection-request-prefix" name="request_prefix" type="text" placeholder="ops-ui" />
+            </label>
+            <div class="button-row">
+              <button id="save-connection-button" type="submit" class="button button-primary">Save settings</button>
+              <button id="clear-connection-button" type="button" class="button button-secondary">Clear</button>
+            </div>
+          </form>
+          <div class="button-row quick-checks">
+            <button id="check-health-button" type="button" class="button button-ghost">Check /health</button>
+            <button id="check-ready-button" type="button" class="button button-ghost">Check /ready</button>
+          </div>
+          <div id="health-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Health check results will appear here.</div>
+            <details class="json-debug-toggle">
+              <summary>Show JSON</summary>
+              <pre>Waiting for data.</pre>
+            </details>
+          </div>
+          <div id="ready-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Readiness check results will appear here.</div>
+            <details class="json-debug-toggle">
+              <summary>Show JSON</summary>
+              <pre>Waiting for data.</pre>
+            </details>
+          </div>
+        </section>
+
+        <section class="panel recent-panel">
+          <div class="panel-heading compact">
+            <p class="eyebrow">Recent Activity</p>
+            <h2>Local shortcuts</h2>
+          </div>
+          <div class="recent-groups">
+            <div>
+              <h3>Uploads</h3>
+              <div id="recent-uploads" class="recent-list"></div>
+            </div>
+            <div>
+              <h3>Jobs</h3>
+              <div id="recent-jobs" class="recent-list"></div>
+            </div>
+            <div>
+              <h3>Reports</h3>
+              <div id="recent-reports" class="recent-list"></div>
+            </div>
+            <div>
+              <h3>Exports</h3>
+              <div id="recent-exports" class="recent-list"></div>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <section class="workspace">
+        <header class="workspace-hero">
+          <div>
+            <p class="eyebrow">Internal tooling</p>
+            <h2>Operator workflow hub</h2>
+            <p>
+              Use the existing internal API through a single console. Everything here maps directly
+              to shipped backend endpoints, so the UI stays honest to runtime behavior.
+            </p>
+          </div>
+          <div id="selection-summary" class="selection-summary">
+            <span class="selection-chip">No profile selected</span>
+            <span class="selection-chip">No report selected</span>
+            <span class="selection-chip">No export selected</span>
+          </div>
+        </header>
+
+        <nav class="tab-bar" aria-label="Operator sections">
+          <button class="tab-button is-active" data-tab="uploads" type="button">Uploads</button>
+          <button class="tab-button" data-tab="review" type="button">Review</button>
+          <button class="tab-button" data-tab="profiles" type="button">Profiles</button>
+          <button class="tab-button" data-tab="reports" type="button">Reports</button>
+          <button class="tab-button" data-tab="supplemental" type="button">Supplemental</button>
+          <button class="tab-button" data-tab="exports" type="button">Exports</button>
+        </nav>
+
+        <section id="workspace-uploads" class="workspace-section is-active">
+          <div class="section-grid">
+            <article class="panel">
+              <div class="panel-heading compact">
+                <p class="eyebrow">Create upload</p>
+                <h2>Statement ingestion</h2>
+              </div>
+              <form id="upload-form" class="stack-form">
+                <label>
+                  <span>Statement file</span>
+                  <input id="upload-file" name="file" type="file" required />
+                </label>
+                <label>
+                  <span>Source format</span>
+                  <select id="upload-source-format" name="source_format"></select>
+                </label>
+                <label>
+                  <span>Statement reference</span>
+                  <input id="upload-statement-reference" name="statement_reference" type="text" />
+                </label>
+                <label>
+                  <span>Account hint</span>
+                  <input id="upload-account-hint" name="account_hint" type="text" />
+                </label>
+                <button type="submit" class="button button-primary">Upload statement</button>
+              </form>
+            </article>
+
+            <article class="panel">
+              <div class="panel-heading compact">
+                <p class="eyebrow">Lookup</p>
+                <h2>Track upload and job</h2>
+              </div>
+              <div class="stack-form compact-gap">
+                <label>
+                  <span>Upload ID</span>
+                  <input id="upload-lookup-id" type="text" placeholder="Paste upload UUID" />
+                </label>
+                <div class="button-row">
+                  <button id="load-upload-button" type="button" class="button button-secondary">Load upload</button>
+                  <button id="load-transactions-button" type="button" class="button button-ghost">Load transactions</button>
+                </div>
+                <label>
+                  <span>Job ID</span>
+                  <input id="job-lookup-id" type="text" placeholder="Paste job UUID" />
+                </label>
+                <div class="button-row">
+                  <button id="load-job-button" type="button" class="button button-secondary">Load job</button>
+                  <button id="poll-job-button" type="button" class="button button-ghost">Poll job</button>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <div id="upload-create-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Upload creation results will appear here.</div>
+            <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
+          </div>
+          <div id="upload-detail-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Upload detail will appear here.</div>
+            <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
+          </div>
+          <div id="upload-job-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Job status will appear here.</div>
+            <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
+          </div>
+          <div id="upload-transactions-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Upload transactions will appear here.</div>
+            <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
+          </div>
+        </section>
+
+        <section id="workspace-review" class="workspace-section">
+          <div class="section-grid">
+            <article class="panel">
+              <div class="panel-heading compact">
+                <p class="eyebrow">Review queue</p>
+                <h2>Review issues</h2>
+              </div>
+              <form id="review-filter-form" class="stack-form compact-gap">
+                <label>
+                  <span>Upload ID filter</span>
+                  <input id="review-filter-upload-id" type="text" />
+                </label>
+                <div class="inline-grid">
+                  <label>
+                    <span>Date from</span>
+                    <input id="review-filter-date-from" type="date" />
+                  </label>
+                  <label>
+                    <span>Date to</span>
+                    <input id="review-filter-date-to" type="date" />
+                  </label>
+                </div>
+                <button type="submit" class="button button-primary">Load review issues</button>
+              </form>
+            </article>
+
+            <article class="panel">
+              <div class="panel-heading compact">
+                <p class="eyebrow">Action</p>
+                <h2>Selected transaction</h2>
+              </div>
+              <div class="stack-form compact-gap">
+                <label>
+                  <span>Transaction ID</span>
+                  <input id="review-selected-transaction-id" type="text" readonly />
+                </label>
+                <div class="button-row">
+                  <button id="approve-review-button" type="button" class="button button-secondary">Approve as-is</button>
+                </div>
+              </div>
+              <form id="review-override-form" class="stack-form">
+                <label>
+                  <span>Operator note</span>
+                  <textarea id="review-override-note" rows="2"></textarea>
+                </label>
+                <label>
+                  <span>Classification label</span>
+                  <select id="review-override-classification-label"></select>
+                </label>
+                <div class="inline-grid">
+                  <label>
+                    <span>Classification type</span>
+                    <select id="review-override-type"></select>
+                  </label>
+                  <label>
+                    <span>Tax tag</span>
+                    <select id="review-override-tax-tag"></select>
+                  </label>
+                </div>
+                <div class="inline-grid">
+                  <label>
+                    <span>VAT flag</span>
+                    <select id="review-override-vat-flag">
+                      <option value="false">false</option>
+                      <option value="true">true</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>WHT applicable</span>
+                    <select id="review-override-wht-applicable">
+                      <option value="false">false</option>
+                      <option value="true">true</option>
+                    </select>
+                  </label>
+                </div>
+                <label>
+                  <span>Why classified</span>
+                  <textarea id="review-override-why" rows="3"></textarea>
+                </label>
+                <button type="submit" class="button button-primary">Submit override</button>
+              </form>
+            </article>
+          </div>
+
+          <article class="panel">
+            <div class="panel-heading compact">
+              <p class="eyebrow">History</p>
+              <h2>Review audit trail</h2>
+            </div>
+            <div class="stack-form compact-gap">
+              <label>
+                <span>Transaction ID</span>
+                <input id="review-history-transaction-id" type="text" />
+              </label>
+              <button id="load-review-history-button" type="button" class="button button-ghost">Load review history</button>
+            </div>
+          </article>
+
+          <div id="review-issues-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Review issues will appear here.</div>
+            <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
+          </div>
+          <div id="review-action-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Review mutation results will appear here.</div>
+            <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
+          </div>
+          <div id="review-history-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Review history will appear here.</div>
+            <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
+          </div>
+        </section>
+
+        <section id="workspace-profiles" class="workspace-section">
+          <div class="section-grid">
+            <article class="panel">
+              <div class="panel-heading compact">
+                <p class="eyebrow">Create</p>
+                <h2>Taxpayer profile</h2>
+              </div>
+              <form id="profile-create-form" class="stack-form">
+                <label><span>Display name</span><input id="profile-display-name" type="text" required /></label>
+                <div class="inline-grid">
+                  <label><span>Taxpayer type</span><select id="profile-taxpayer-type"></select></label>
+                  <label><span>Residency status</span><select id="profile-residency-status"></select></label>
+                </div>
+                <label><span>TIN</span><input id="profile-tin" type="text" /></label>
+                <label><span>Base currency</span><input id="profile-base-currency" type="text" value="NGN" /></label>
+                <button type="submit" class="button button-primary">Create profile</button>
+              </form>
+            </article>
+
+            <article class="panel">
+              <div class="panel-heading compact">
+                <p class="eyebrow">Update</p>
+                <h2>Profile details</h2>
+              </div>
+              <form id="profile-update-form" class="stack-form">
+                <label><span>Profile ID</span><input id="profile-update-id" type="text" required /></label>
+                <label><span>Display name</span><input id="profile-update-display-name" type="text" /></label>
+                <div class="inline-grid">
+                  <label><span>Residency status</span><select id="profile-update-residency-status"></select></label>
+                  <label><span>Base currency</span><input id="profile-update-base-currency" type="text" /></label>
+                </div>
+                <label><span>TIN</span><input id="profile-update-tin" type="text" /></label>
+                <button type="submit" class="button button-secondary">Update profile</button>
+              </form>
+            </article>
+          </div>
+
+          <article class="panel">
+            <div class="panel-heading compact">
+              <p class="eyebrow">Browse</p>
+              <h2>Profile list</h2>
+            </div>
+            <form id="profile-list-form" class="stack-form compact-gap">
+              <label>
+                <span>Taxpayer type filter</span>
+                <select id="profile-list-taxpayer-type"></select>
+              </label>
+              <button type="submit" class="button button-ghost">Load profiles</button>
+            </form>
+          </article>
+
+          <div id="profile-create-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Created profile details will appear here.</div>
+            <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
+          </div>
+          <div id="profile-update-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Updated profile details will appear here.</div>
+            <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
+          </div>
+          <div id="profile-list-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Profile list results will appear here.</div>
+            <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
+          </div>
+        </section>
+
+        <section id="workspace-reports" class="workspace-section">
+          <div class="section-grid">
+            <article class="panel">
+              <div class="panel-heading compact">
+                <p class="eyebrow">Create</p>
+                <h2>Tax report</h2>
+              </div>
+              <form id="report-create-form" class="stack-form">
+                <label><span>Profile ID</span><input id="report-create-profile-id" type="text" required /></label>
+                <div class="inline-grid">
+                  <label><span>Tax year</span><input id="report-create-tax-year" type="number" min="2000" max="2100" value="2025" /></label>
+                  <label><span>Policy code</span><input id="report-create-policy-code" type="text" placeholder="default" /></label>
+                </div>
+                <label>
+                  <span>Upload IDs</span>
+                  <textarea id="report-create-upload-ids" rows="3" placeholder="Comma or newline separated upload IDs"></textarea>
+                </label>
+                <button type="submit" class="button button-primary">Create report</button>
+              </form>
+            </article>
+
+            <article class="panel">
+              <div class="panel-heading compact">
+                <p class="eyebrow">Lookup</p>
+                <h2>Report detail</h2>
+              </div>
+              <div class="stack-form compact-gap">
+                <label><span>Report ID</span><input id="report-lookup-id" type="text" /></label>
+                <div class="button-row">
+                  <button id="load-report-button" type="button" class="button button-secondary">Load report</button>
+                  <button id="recompute-report-button" type="button" class="button button-ghost">Recompute</button>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <article class="panel">
+            <div class="panel-heading compact">
+              <p class="eyebrow">Browse</p>
+              <h2>Report list</h2>
+            </div>
+            <form id="report-list-form" class="stack-form compact-gap">
+              <div class="inline-grid three-col">
+                <label><span>Profile ID</span><input id="report-list-profile-id" type="text" /></label>
+                <label><span>Tax year</span><input id="report-list-tax-year" type="number" min="2000" max="2100" /></label>
+                <label><span>Status</span><select id="report-list-status"></select></label>
+              </div>
+              <label class="checkbox-row">
+                <input id="report-list-latest-only" type="checkbox" checked />
+                <span>Latest reports only</span>
+              </label>
+              <button type="submit" class="button button-ghost">Load reports</button>
+            </form>
+          </article>
+
+          <div id="report-create-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Created report details will appear here.</div>
+            <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
+          </div>
+          <div id="report-list-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Report list results will appear here.</div>
+            <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
+          </div>
+          <div id="report-detail-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Report detail will appear here.</div>
+            <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
+          </div>
+        </section>
+
+        <section id="workspace-supplemental" class="workspace-section">
+          <div class="section-grid">
+            <article class="panel">
+              <div class="panel-heading compact">
+                <p class="eyebrow">Discover</p>
+                <h2>Supplemental inputs</h2>
+              </div>
+              <div class="stack-form compact-gap">
+                <label><span>Report ID</span><input id="supplemental-report-id" type="text" /></label>
+                <button id="load-supplemental-button" type="button" class="button button-secondary">Load definitions</button>
+              </div>
+            </article>
+
+            <article class="panel">
+              <div class="panel-heading compact">
+                <p class="eyebrow">Submit</p>
+                <h2>Operator inputs</h2>
+              </div>
+              <form id="supplemental-submit-form" class="stack-form">
+                <label><span>Currency</span><input id="supplemental-currency" type="text" required /></label>
+                <div id="supplemental-input-fields" class="dynamic-fields"></div>
+                <button id="submit-supplemental-button" type="submit" class="button button-primary">Submit inputs</button>
+              </form>
+            </article>
+          </div>
+
+          <div id="supplemental-discovery-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Supplemental input discovery will appear here.</div>
+            <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
+          </div>
+          <div id="supplemental-submit-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Supplemental submit results will appear here.</div>
+            <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
+          </div>
+        </section>
+
+        <section id="workspace-exports" class="workspace-section">
+          <div class="section-grid">
+            <article class="panel">
+              <div class="panel-heading compact">
+                <p class="eyebrow">Create</p>
+                <h2>Export job</h2>
+              </div>
+              <form id="export-create-form" class="stack-form">
+                <label><span>Report ID</span><input id="export-report-id" type="text" required /></label>
+                <button type="submit" class="button button-primary">Create export</button>
+              </form>
+            </article>
+
+            <article class="panel">
+              <div class="panel-heading compact">
+                <p class="eyebrow">Track</p>
+                <h2>Export status and download</h2>
+              </div>
+              <form id="export-lookup-form" class="stack-form compact-gap">
+                <label><span>Export ID</span><input id="export-id" type="text" /></label>
+                <div class="button-row">
+                  <button id="load-export-button" type="button" class="button button-secondary">Load export</button>
+                  <button id="poll-export-button" type="button" class="button button-ghost">Poll export</button>
+                  <button id="download-export-button" type="button" class="button button-ghost">Download ZIP</button>
+                </div>
+              </form>
+            </article>
+          </div>
+
+          <div id="export-create-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Export creation results will appear here.</div>
+            <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
+          </div>
+          <div id="export-status-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Export status will appear here.</div>
+            <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
+          </div>
+          <div id="export-download-result" class="result-panel">
+            <div class="result-card result-card-placeholder">Download metadata will appear here.</div>
+            <details class="json-debug-toggle"><summary>Show JSON</summary><pre>Waiting for data.</pre></details>
+          </div>
+        </section>
+      </section>
+    </main>
+  </body>
+</html>

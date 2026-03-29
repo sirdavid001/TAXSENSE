@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Internal operator UI served by FastAPI.
+
+- Added a packaged `/ui` operator console for uploads, review, reports, supplemental inputs, and exports.
+- Added browser-local connection settings, recent activity tracking, raw JSON debug toggles, environment bannering, and copy-ID actions.
+
 ## 0.1.2 - 2026-03-29
 
 Tax report export workflow and export-aware runtime validation.

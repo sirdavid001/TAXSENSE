@@ -11,6 +11,7 @@ TaxSense Nigeria is a deterministic, audit-safe backend for bank-statement inges
 - PostgreSQL persistence for uploads, jobs, transactions, and classifier audit runs
 - Internal tax-report workflows for classification review and supplemental operator inputs
 - Internal tax-report export workflow for async ZIP bundles with JSON, CSV, and PDF artifacts
+- Internal operator UI served by FastAPI at `/ui`
 - Finalization barrier so partial transaction sets never become visible truth
 
 Release tracking:
@@ -55,6 +56,12 @@ python3 -m taxsense_nigeria.api
 
 ```bash
 python3 -m taxsense_nigeria.workers
+```
+
+7. Open the internal operator console:
+
+```bash
+http://localhost:8000/ui
 ```
 
 ## Convenience Commands

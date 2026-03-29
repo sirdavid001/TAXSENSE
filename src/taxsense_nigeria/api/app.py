@@ -9,12 +9,14 @@ from fastapi.encoders import jsonable_encoder
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from taxsense_nigeria.api.logging import configure_logging, log_event
 from taxsense_nigeria.api.routes.classifications import router as classifications_router
 from taxsense_nigeria.api.routes.health import router as health_router
 from taxsense_nigeria.api.routes.reviews import router as reviews_router
 from taxsense_nigeria.api.routes.tax import router as tax_router
+from taxsense_nigeria.api.routes.ui import UI_ASSETS_DIR, router as ui_router
 from taxsense_nigeria.api.routes.uploads import router as uploads_router
 from taxsense_nigeria.api.storage import S3StorageClient, StorageClient
 from taxsense_nigeria.config import Settings, get_settings
@@ -156,4 +158,6 @@ def create_app(
     app.include_router(reviews_router)
     app.include_router(tax_router)
     app.include_router(uploads_router)
+    app.include_router(ui_router)
+    app.mount("/ui/assets", StaticFiles(directory=UI_ASSETS_DIR), name="ui-assets")
     return app
