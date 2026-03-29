@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
+import jwt
+from jwt import InvalidTokenError
 from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +26,13 @@ class ActorContext:
     actor_id: str
     roles: frozenset[str]
     roles_enforced: bool
+
+
+@dataclass(frozen=True, slots=True)
+class AuthenticatedPrincipal:
+    auth_method: str
+    actor_id: str | None
+    roles: frozenset[str]
 
 
 def get_settings_dependency(request: Request) -> Settings:
@@ -48,34 +57,121 @@ async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
         yield session
 
 
-async def require_internal_api_key(
+def _unauthorized(error: str, message: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail={"error": error, "message": message},
+    )
+
+
+def _forbidden(error: str, message: str, **context: object) -> HTTPException:
+    detail: dict[str, object] = {"error": error, "message": message}
+    detail.update(context)
+    return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
+
+
+def _extract_bearer_token(authorization: str | None) -> str | None:
+    if authorization is None:
+        return None
+    parts = authorization.strip().split(" ", 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer" or not parts[1].strip():
+        raise _unauthorized("invalid_authorization_header", "Authorization must use the Bearer scheme")
+    return parts[1].strip()
+
+
+def _coerce_roles(value: object) -> frozenset[str]:
+    if value is None:
+        return frozenset()
+    if isinstance(value, str):
+        values = [value]
+    elif isinstance(value, list):
+        values = value
+    else:
+        raise _unauthorized("invalid_bearer_token", "JWT roles claim must be a string or list of strings")
+    normalized: set[str] = set()
+    for item in values:
+        if not isinstance(item, str) or not item.strip():
+            raise _unauthorized("invalid_bearer_token", "JWT roles claim must contain non-empty strings")
+        normalized.add(item.strip().lower())
+    return frozenset(normalized)
+
+
+def _decode_bearer_token(token: str, settings: Settings) -> AuthenticatedPrincipal:
+    decode_kwargs: dict[str, object] = {"algorithms": [settings.jwt_algorithm]}
+    if settings.jwt_audience:
+        decode_kwargs["audience"] = settings.jwt_audience
+    else:
+        decode_kwargs["options"] = {"verify_aud": False}
+    if settings.jwt_issuer:
+        decode_kwargs["issuer"] = settings.jwt_issuer
+    try:
+        payload = jwt.decode(token, settings.jwt_secret, **decode_kwargs)
+    except InvalidTokenError as exc:
+        raise _unauthorized("invalid_bearer_token", f"Bearer token validation failed: {exc}") from exc
+
+    actor_id = payload.get(settings.jwt_actor_id_claim)
+    if not isinstance(actor_id, str) or not actor_id.strip():
+        raise _unauthorized(
+            "invalid_bearer_token",
+            f"Bearer token is missing the {settings.jwt_actor_id_claim} claim",
+        )
+    roles = _coerce_roles(payload.get(settings.jwt_roles_claim))
+    return AuthenticatedPrincipal(
+        auth_method="bearer_jwt",
+        actor_id=actor_id.strip(),
+        roles=roles,
+    )
+
+
+async def get_authenticated_principal(
     x_internal_api_key: str | None = Header(default=None, alias="X-Internal-API-Key"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
     settings: Settings = Depends(get_settings_dependency),
-) -> None:
+) -> AuthenticatedPrincipal:
+    bearer_token = _extract_bearer_token(authorization)
+
+    if settings.auth_mode == "bearer_jwt":
+        if bearer_token is None:
+            raise _unauthorized("missing_bearer_token", "Authorization: Bearer <token> is required")
+        return _decode_bearer_token(bearer_token, settings)
+
+    if settings.auth_mode == "dual" and bearer_token is not None:
+        return _decode_bearer_token(bearer_token, settings)
+
     if x_internal_api_key is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"error": "missing_internal_api_key", "message": "X-Internal-API-Key is required"},
-        )
+        raise _unauthorized("missing_internal_api_key", "X-Internal-API-Key is required")
     if x_internal_api_key != settings.internal_api_key:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={"error": "invalid_internal_api_key", "message": "Invalid internal API key"},
-        )
+        raise _forbidden("invalid_internal_api_key", "Invalid internal API key")
+    return AuthenticatedPrincipal(auth_method="internal_api_key", actor_id=None, roles=frozenset())
+
+
+async def require_internal_api_key(
+    _principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
+) -> None:
+    return None
 
 
 async def require_actor_context(
+    principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
     x_actor_id: str | None = Header(default=None, alias="X-Actor-ID"),
     settings: Settings = Depends(get_settings_dependency),
 ) -> ActorContext:
+    if principal.auth_method == "bearer_jwt":
+        token_actor_id = principal.actor_id or ""
+        if x_actor_id is not None and x_actor_id.strip() and x_actor_id.strip() != token_actor_id:
+            raise _forbidden(
+                "actor_identity_mismatch",
+                "X-Actor-ID must match the authenticated bearer token subject",
+                actor_id=x_actor_id.strip(),
+                authenticated_actor_id=token_actor_id,
+            )
+        return ActorContext(actor_id=token_actor_id, roles=principal.roles, roles_enforced=True)
+
     roles_map = settings.internal_actor_roles_map
     if x_actor_id is None or not x_actor_id.strip():
         if not roles_map:
             return ActorContext(actor_id="", roles=frozenset(), roles_enforced=False)
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"error": "missing_actor_id", "message": "X-Actor-ID is required"},
-        )
+        raise _unauthorized("missing_actor_id", "X-Actor-ID is required")
 
     actor_id = x_actor_id.strip()
     if not roles_map:
@@ -83,13 +179,10 @@ async def require_actor_context(
 
     actor_roles = roles_map.get(actor_id)
     if actor_roles is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "error": "unknown_actor_id",
-                "message": "Actor is not authorized for this environment",
-                "actor_id": actor_id,
-            },
+        raise _forbidden(
+            "unknown_actor_id",
+            "Actor is not authorized for this environment",
+            actor_id=actor_id,
         )
     return ActorContext(actor_id=actor_id, roles=actor_roles, roles_enforced=True)
 
@@ -112,15 +205,12 @@ def require_roles(*required_roles: str):
             return actor
         if "admin" in actor.roles or actor.roles.intersection(normalized_required_roles):
             return actor
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "error": "insufficient_actor_role",
-                "message": "Actor lacks a required role for this operation",
-                "actor_id": actor.actor_id,
-                "required_roles": list(normalized_required_roles),
-                "actor_roles": sorted(actor.roles),
-            },
+        raise _forbidden(
+            "insufficient_actor_role",
+            "Actor lacks a required role for this operation",
+            actor_id=actor.actor_id,
+            required_roles=list(normalized_required_roles),
+            actor_roles=sorted(actor.roles),
         )
 
     return dependency

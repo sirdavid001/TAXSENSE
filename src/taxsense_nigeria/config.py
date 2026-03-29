@@ -11,7 +11,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     app_env: str = Field(default="development", alias="APP_ENV")
     database_url: str = Field(alias="DATABASE_URL")
+    auth_mode: str = Field(default="internal_api_key", alias="AUTH_MODE")
     internal_api_key: str = Field(alias="INTERNAL_API_KEY")
+    jwt_secret: str = Field(default="", alias="JWT_SECRET")
+    jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
+    jwt_issuer: str = Field(default="", alias="JWT_ISSUER")
+    jwt_audience: str = Field(default="", alias="JWT_AUDIENCE")
+    jwt_actor_id_claim: str = Field(default="sub", alias="JWT_ACTOR_ID_CLAIM")
+    jwt_roles_claim: str = Field(default="roles", alias="JWT_ROLES_CLAIM")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
     redis_url: str = Field(default="redis://localhost:6379/0", alias="REDIS_URL")
     s3_endpoint_url: str = Field(default="", alias="S3_ENDPOINT_URL")
@@ -49,7 +56,22 @@ class Settings(BaseSettings):
             raise ValueError("APP_ENV must not be empty")
         return normalized
 
-    @field_validator("database_url", "internal_api_key", "log_level")
+    @field_validator("auth_mode")
+    @classmethod
+    def normalize_auth_mode(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"internal_api_key", "bearer_jwt", "dual"}:
+            raise ValueError("AUTH_MODE must be one of internal_api_key, bearer_jwt, or dual")
+        return normalized
+
+    @field_validator(
+        "database_url",
+        "internal_api_key",
+        "log_level",
+        "jwt_algorithm",
+        "jwt_actor_id_claim",
+        "jwt_roles_claim",
+    )
     @classmethod
     def require_non_empty(cls, value: str) -> str:
         normalized = value.strip()
@@ -80,6 +102,10 @@ class Settings(BaseSettings):
     @property
     def requires_external_ingestion_dependencies(self) -> bool:
         return self.app_env not in {"testing"}
+
+    @property
+    def bearer_auth_enabled(self) -> bool:
+        return self.auth_mode in {"bearer_jwt", "dual"}
 
     @cached_property
     def internal_actor_roles_map(self) -> dict[str, frozenset[str]]:

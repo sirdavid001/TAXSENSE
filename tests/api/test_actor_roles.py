@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from uuid import uuid4
 
+import jwt
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
@@ -26,6 +27,29 @@ async def role_client(test_settings, session_manager, storage_client, queue_clie
                         "admin-1": ["admin"],
                     }
                 )
+            }
+        )
+    )
+    app = create_app(
+        settings=settings,
+        session_manager=session_manager,
+        storage_client=storage_client,
+        queue_client=queue_client,
+    )
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as async_client:
+        yield async_client
+
+
+@pytest_asyncio.fixture
+async def bearer_client(test_settings, session_manager, storage_client, queue_client):
+    settings = Settings(
+        **(
+            test_settings.model_dump(by_alias=True)
+            | {
+                "AUTH_MODE": "bearer_jwt",
+                "JWT_SECRET": "test-jwt-secret-key-minimum-length-32",
+                "JWT_ALGORITHM": "HS256",
             }
         )
     )
@@ -104,3 +128,51 @@ async def test_admin_role_bypasses_specific_role_requirements(role_client) -> No
         },
     )
     assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_bearer_token_auth_allows_role_scoped_access(bearer_client) -> None:
+    token = jwt.encode(
+        {"sub": "reader-1", "roles": ["read"]},
+        "test-jwt-secret-key-minimum-length-32",
+        algorithm="HS256",
+    )
+    response = await bearer_client.get(
+        "/internal/uploads",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200
+    assert response.json()["items"] == []
+
+
+@pytest.mark.asyncio
+async def test_bearer_token_rejects_actor_identity_mismatch(bearer_client) -> None:
+    token = jwt.encode(
+        {"sub": "reviewer-1", "roles": ["review"]},
+        "test-jwt-secret-key-minimum-length-32",
+        algorithm="HS256",
+    )
+    response = await bearer_client.get(
+        "/internal/review-issues",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "X-Actor-ID": "other-actor",
+        },
+    )
+    assert response.status_code == 403
+    assert response.json()["error"] == "actor_identity_mismatch"
+
+
+@pytest.mark.asyncio
+async def test_bearer_token_rejects_insufficient_roles(bearer_client) -> None:
+    token = jwt.encode(
+        {"sub": "reader-1", "roles": ["read"]},
+        "test-jwt-secret-key-minimum-length-32",
+        algorithm="HS256",
+    )
+    response = await bearer_client.get(
+        "/internal/review-issues",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 403
+    assert response.json()["error"] == "insufficient_actor_role"

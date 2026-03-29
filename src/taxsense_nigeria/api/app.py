@@ -27,8 +27,10 @@ from taxsense_nigeria.workers.queue import ArqQueueClient, QueueClient
 def _validate_settings(settings: Settings) -> None:
     if not settings.database_url:
         raise RuntimeError("DATABASE_URL must be configured")
-    if not settings.internal_api_key:
+    if settings.auth_mode in {"internal_api_key", "dual"} and not settings.internal_api_key:
         raise RuntimeError("INTERNAL_API_KEY must be configured")
+    if settings.bearer_auth_enabled and not settings.jwt_secret:
+        raise RuntimeError("JWT_SECRET must be configured when bearer auth is enabled")
     if settings.requires_external_ingestion_dependencies:
         if not settings.redis_url:
             raise RuntimeError("REDIS_URL must be configured")

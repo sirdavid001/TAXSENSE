@@ -216,6 +216,14 @@ def test_smoke_runtime_covers_review_and_supplemental_flows(monkeypatch, tmp_pat
                     "status": "incomplete",
                     "missing_inputs": [{"code": "classification_review"}],
                 }
+            if request_counts[path] == 2:
+                return {
+                    "id": "report-individual-1",
+                    "status": "complete",
+                    "pit_payable": "32000.00",
+                    "cit_payable": "0.00",
+                    "total_tax_payable": "32000.00",
+                }
             return {
                 "id": "report-2",
                 "status": "incomplete",
@@ -358,6 +366,8 @@ def test_smoke_runtime_covers_review_and_supplemental_flows(monkeypatch, tmp_pat
         "report_items.csv",
         "report.pdf",
     ]
+    assert summary["individual_flow"]["report_id"] == "report-individual-1"
+    assert summary["individual_flow"]["pit_payable"] == "32000.00"
     assert summary["supplemental_flow"]["report_id"] == "report-2"
     assert summary["supplemental_flow"]["completed_report_id"] == "report-2b"
     assert summary["supplemental_flow"]["idempotent_report_id"] == "report-2b"

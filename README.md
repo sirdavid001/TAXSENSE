@@ -12,6 +12,10 @@ TaxSense Nigeria is a deterministic, audit-safe backend for bank-statement inges
 - Internal tax-report workflows for classification review and supplemental operator inputs
 - Internal tax-report export workflow for async ZIP bundles with JSON, CSV, and PDF artifacts
 - Internal operator UI served by FastAPI at `/ui`
+- Optional bearer JWT auth mode for internal operators alongside the original API-key flow
+- Tax report computation for both `COMPANY` and `INDIVIDUAL` taxpayers
+- Deployable container/runtime assets for non-local environments
+- Playwright browser E2E coverage for the packaged operator UI
 - Finalization barrier so partial transaction sets never become visible truth
 
 Release tracking:
@@ -74,6 +78,11 @@ make release-validate
 make release-bundle
 make release-internal
 make verify-release
+make backup-local
+make restore-local
+make prune-backups
+make deploy-up
+make deploy-down
 make infra-up
 make db-upgrade
 make api
@@ -107,6 +116,40 @@ Browse endpoints:
 - `GET /internal/uploads` returns recent upload summaries with optional status filtering
 - `GET /internal/jobs` returns recent ingestion job summaries with optional status and upload filtering
 
+## Authentication and Role Enforcement
+
+The service now supports three auth modes through `AUTH_MODE`:
+
+- `internal_api_key`
+- `bearer_jwt`
+- `dual`
+
+`internal_api_key` keeps the original header model:
+
+- `X-Internal-API-Key`
+- `X-Actor-ID` where required
+
+`bearer_jwt` accepts `Authorization: Bearer <token>` and reads actor identity and roles from configured claims. `dual` allows either mode.
+
+Relevant settings:
+
+- `JWT_SECRET`
+- `JWT_ALGORITHM`
+- `JWT_ISSUER`
+- `JWT_AUDIENCE`
+- `JWT_ACTOR_ID_CLAIM`
+- `JWT_ROLES_CLAIM`
+
+Generate a local operator token with:
+
+```bash
+python3 scripts/generate_operator_token.py \
+  --actor-id tax-operator-1 \
+  --roles tax export review
+```
+
+The packaged operator UI at `/ui` supports both auth modes and stores the chosen connection mode locally in the browser.
+
 ## Actor Role Enforcement
 
 By default, the internal API continues to accept any non-empty `X-Actor-ID` on the endpoints that already require one.
@@ -139,6 +182,17 @@ Route families use the following role gates when enforcement is enabled:
 - taxpayer profiles, reports, supplemental inputs, recompute: `tax`
 - exports: `export`
 - `admin` bypasses all specific role checks
+
+## Tax Report Coverage
+
+Supported taxpayer types in the current baseline:
+
+- `COMPANY`
+- `INDIVIDUAL`
+
+`COMPANY` reports continue to compute company income tax, VAT, capital gains tax, and withholding-tax credit handling.
+
+`INDIVIDUAL` reports now compute progressive personal income tax on taxable profit while reusing the same VAT, capital-gains, supplemental-input, export, and lineage workflows.
 
 ## Classification Review Flow
 
@@ -259,6 +313,41 @@ ZIP contents:
 - `report_items.csv`
 - `report.pdf`
 
+## Deployment and Operations
+
+Local deployment-oriented assets now ship in the repo:
+
+- `Dockerfile`
+- `deploy/docker-compose.production.yml`
+- `deploy/env.production.example`
+
+Useful operator commands:
+
+```bash
+make deploy-up
+make deploy-down
+make backup-local
+make restore-local
+make prune-backups
+```
+
+`deploy/docker-compose.production.yml` is intended as a repo-owned starting point for non-local environments. Real hosted deployments should still supply their own secret management, storage, monitoring, and alert routing.
+
+## Browser E2E
+
+The packaged operator UI now has Playwright browser coverage:
+
+```bash
+python3 -m playwright install chromium
+python3 -m pytest -q tests/e2e/test_operator_ui_playwright.py
+```
+
+The current signed baseline includes:
+
+- API and worker regression coverage
+- live acceptance
+- browser-level UI certification for the core operator connection and profile flow
+
 Example export request:
 
 ```bash
@@ -294,7 +383,7 @@ curl -X POST http://localhost:8000/internal/tax-reports/<report_id>/exports \
 
 Accepted runtime sign-off baseline:
 
-- Canonical bundle: `logs/live_acceptance_20260329T113006Z/acceptance_summary.json`
+- Canonical bundle: `logs/live_acceptance_20260329T114716Z/acceptance_summary.json`
 - Handoff note: `RELEASE_HANDOFF_RUNTIME_SIGNOFF.md`
 
 Recommended local startup order:
@@ -482,21 +571,21 @@ make release-validate
 Assemble a release bundle from a specific accepted runtime bundle:
 
 ```bash
-ACCEPTANCE_BUNDLE=logs/live_acceptance_20260329T113006Z \
+ACCEPTANCE_BUNDLE=logs/live_acceptance_20260329T114716Z \
 make release-bundle
 ```
 
 Run the full internal release workflow in one step:
 
 ```bash
-ACCEPTANCE_BUNDLE=logs/live_acceptance_20260329T113006Z \
+ACCEPTANCE_BUNDLE=logs/live_acceptance_20260329T114716Z \
 make release-internal
 ```
 
 Verify an already assembled internal release bundle:
 
 ```bash
-RELEASE_DIR=releases/0.1.4 \
+RELEASE_DIR=releases/0.1.5 \
 make verify-release
 ```
 

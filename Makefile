@@ -1,7 +1,7 @@
 PYTHON ?= python3
 RUN_WITH_ENV = if [ -f .env ]; then set -a; . ./.env; set +a; fi;
 
-.PHONY: install-dev build-package check-package release-validate release-bundle release-internal verify-release docker-preflight wait-infra infra-up infra-down db-upgrade api worker test smoke-runtime explain-review-issues acceptance-reset live-acceptance backup-local restore-local
+.PHONY: install-dev build-package check-package release-validate release-bundle release-internal verify-release docker-preflight wait-infra infra-up infra-down db-upgrade api worker test smoke-runtime explain-review-issues acceptance-reset live-acceptance backup-local restore-local prune-backups deploy-up deploy-down
 
 install-dev:
 	$(PYTHON) -m pip install --user -e '.[dev]'
@@ -93,3 +93,12 @@ backup-local: docker-preflight
 restore-local: docker-preflight
 	@test -n "$(BACKUP_DIR)" || { echo "BACKUP_DIR is required"; exit 1; }
 	@$(RUN_WITH_ENV) $(PYTHON) scripts/local_restore.py --backup-dir "$(BACKUP_DIR)" --force
+
+prune-backups:
+	@$(PYTHON) scripts/prune_backups.py --keep "$(KEEP)"
+
+deploy-up:
+	docker compose -f deploy/docker-compose.production.yml --env-file deploy/env.production up -d --build
+
+deploy-down:
+	docker compose -f deploy/docker-compose.production.yml --env-file deploy/env.production down -v

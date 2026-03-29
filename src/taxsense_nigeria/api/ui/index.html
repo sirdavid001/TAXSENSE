@@ -30,8 +30,19 @@
               <input id="connection-base-url" name="base_url" type="url" placeholder="http://localhost:8000" />
             </label>
             <label>
+              <span>Auth mode</span>
+              <select id="connection-auth-mode" name="auth_mode">
+                <option value="internal_api_key">Internal API key</option>
+                <option value="bearer_jwt">Bearer token</option>
+              </select>
+            </label>
+            <label>
               <span>Internal API key</span>
               <input id="connection-api-key" name="api_key" type="password" placeholder="dev-internal-key" />
+            </label>
+            <label>
+              <span>Bearer token</span>
+              <textarea id="connection-bearer-token" name="bearer_token" rows="3" placeholder="Paste JWT token"></textarea>
             </label>
             <label>
               <span>Actor ID</span>

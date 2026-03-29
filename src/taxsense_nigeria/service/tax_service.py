@@ -209,7 +209,7 @@ class TaxService:
     ) -> TaxReport:
         async with self.session.begin():
             await self._set_snapshot_isolation()
-            profile = await self._load_company_profile(profile_id)
+            profile = await self._load_supported_profile(profile_id)
             resolved_policy_code = policy_code or DEFAULT_POLICY_CODE
             report = await self._build_report(
                 profile=profile,
@@ -447,17 +447,20 @@ class TaxService:
             )
         return export, bundle_bytes
 
-    async def _load_company_profile(self, profile_id: UUID) -> TaxpayerProfile:
+    async def _load_supported_profile(self, profile_id: UUID) -> TaxpayerProfile:
         profile = await self.repository.get_profile(profile_id)
         if profile is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail={"error": "taxpayer_profile_not_found", "message": "Taxpayer profile not found"},
             )
-        if profile.taxpayer_type != TaxpayerType.COMPANY.value:
+        if profile.taxpayer_type not in {TaxpayerType.COMPANY.value, TaxpayerType.INDIVIDUAL.value}:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail={"error": "unsupported_taxpayer_type", "message": "Only COMPANY taxpayers are supported in v1"},
+                detail={
+                    "error": "unsupported_taxpayer_type",
+                    "message": "Only COMPANY and INDIVIDUAL taxpayers are supported in v1",
+                },
             )
         return profile
 
@@ -517,10 +520,24 @@ class TaxService:
                 policy_code=policy_code,
             )
         else:
-            result = policy.compute_company_report(
-                transactions=snapshot.transactions,
-                supplemental_inputs=supplemental_inputs_json,
-            )
+            if profile.taxpayer_type == TaxpayerType.COMPANY.value:
+                result = policy.compute_company_report(
+                    transactions=snapshot.transactions,
+                    supplemental_inputs=supplemental_inputs_json,
+                )
+            elif profile.taxpayer_type == TaxpayerType.INDIVIDUAL.value:
+                result = policy.compute_individual_report(
+                    transactions=snapshot.transactions,
+                    supplemental_inputs=supplemental_inputs_json,
+                )
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail={
+                        "error": "unsupported_taxpayer_type",
+                        "message": f"Unsupported taxpayer type: {profile.taxpayer_type}",
+                    },
+                )
             result.breakdown = self._merge_breakdowns(
                 snapshot=snapshot,
                 policy_code=policy_code,
@@ -575,7 +592,7 @@ class TaxService:
         latest_report: TaxReport,
         supplemental_inputs_json: dict[str, Any],
     ) -> TaxReport:
-        profile = await self._load_company_profile(latest_report.profile_id)
+        profile = await self._load_supported_profile(latest_report.profile_id)
         upload_ids = await self.repository.get_report_upload_ids(latest_report.id)
         await self.repository.demote_latest_report(latest_report.lineage_id)
         return await self._build_report(
@@ -1044,6 +1061,7 @@ class TaxService:
             (totals.total_income, income_sum, "total_income"),
             (totals.allowable_expenses, allowable_sum, "allowable_expenses"),
             (totals.disallowable_expenses, disallowable_sum, "disallowable_expenses"),
+            (totals.pit_payable, tax_component_totals.get("pit_payable", ZERO), "pit_payable"),
             (totals.cit_payable, tax_component_totals.get("cit_payable", ZERO), "cit_payable"),
             (totals.vat_payable, tax_component_totals.get("vat_payable", ZERO), "vat_payable"),
             (totals.cgt_payable, tax_component_totals.get("cgt_payable", ZERO), "cgt_payable"),
@@ -1054,7 +1072,18 @@ class TaxService:
                 return f"Breakdown consistency check failed for {field_name}."
 
         breakdown_totals = result.breakdown.get("totals", {})
-        for field_name in ("total_income", "allowable_expenses", "disallowable_expenses", "net_profit", "cit_payable", "vat_payable", "cgt_payable", "wht_credit", "total_tax_payable"):
+        for field_name in (
+            "total_income",
+            "allowable_expenses",
+            "disallowable_expenses",
+            "net_profit",
+            "pit_payable",
+            "cit_payable",
+            "vat_payable",
+            "cgt_payable",
+            "wht_credit",
+            "total_tax_payable",
+        ):
             value = getattr(totals, field_name)
             breakdown_value = breakdown_totals.get(field_name)
             if value is not None and breakdown_value != str(value):
@@ -1063,7 +1092,7 @@ class TaxService:
         if totals.net_profit != totals.total_income - totals.allowable_expenses:
             return "Net profit consistency check failed."
         expected_total_tax = max(
-            totals.cit_payable + totals.vat_payable + totals.cgt_payable - totals.wht_credit,
+            totals.pit_payable + totals.cit_payable + totals.vat_payable + totals.cgt_payable - totals.wht_credit,
             ZERO,
         )
         if totals.total_tax_payable != expected_total_tax:

@@ -8,7 +8,7 @@ This repo uses an internal artifact release workflow. It packages the signed-off
 - `CHANGELOG.md` contains the matching release entry
 - distributable artifacts can be built locally
 - an accepted live-acceptance bundle already exists, for example:
-  - `logs/live_acceptance_20260329T113006Z`
+  - `logs/live_acceptance_20260329T121625Z`
 
 ## Supported Commands
 
@@ -21,21 +21,21 @@ make release-validate
 Create only the internal release bundle:
 
 ```bash
-ACCEPTANCE_BUNDLE=logs/live_acceptance_20260329T113006Z \
+ACCEPTANCE_BUNDLE=logs/live_acceptance_20260329T121625Z \
 make release-bundle
 ```
 
 Run the full workflow in one step:
 
 ```bash
-ACCEPTANCE_BUNDLE=logs/live_acceptance_20260329T113006Z \
+ACCEPTANCE_BUNDLE=logs/live_acceptance_20260329T121625Z \
 make release-internal
 ```
 
 Verify an assembled release bundle before handoff:
 
 ```bash
-RELEASE_DIR=releases/0.1.4 \
+RELEASE_DIR=releases/0.1.6 \
 make verify-release
 ```
 

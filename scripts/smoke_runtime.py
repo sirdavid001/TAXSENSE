@@ -169,11 +169,12 @@ def select_review_required_transaction(transactions: list[dict[str, Any]]) -> di
     raise SmokeRuntimeError("Smoke fixture did not produce a review-required transaction.")
 
 
-def create_company_profile(
+def create_profile(
     client: httpx.Client,
     *,
     api_key: str,
     display_name: str,
+    taxpayer_type: str = "COMPANY",
 ) -> str:
     profile_body = _request_json(
         client,
@@ -184,7 +185,7 @@ def create_company_profile(
         headers=build_headers(api_key=api_key),
         json={
             "display_name": display_name,
-            "taxpayer_type": "COMPANY",
+            "taxpayer_type": taxpayer_type,
             "residency_status": "RESIDENT",
             "base_currency": "NGN",
         },
@@ -251,7 +252,7 @@ def run_smoke(
         if ready_body["status"] != "ready":
             raise SmokeRuntimeError(f"/ready did not return ready: {json.dumps(ready_body, sort_keys=True)}")
 
-        profile_id = create_company_profile(
+        profile_id = create_profile(
             client,
             api_key=api_key,
             display_name=f"Runtime Smoke Company {timestamp}",
@@ -355,6 +356,38 @@ def run_smoke(
         if recomputed_body["status"] != "complete":
             raise SmokeRuntimeError(f"Expected recomputed report to be complete: {json.dumps(recomputed_body, sort_keys=True)}")
 
+        individual_profile_id = create_profile(
+            client,
+            api_key=api_key,
+            display_name=f"Runtime Smoke Individual {timestamp}",
+            taxpayer_type="INDIVIDUAL",
+        )
+        individual_report_body = _request_json(
+            client,
+            method="POST",
+            path="/internal/tax-reports",
+            description="Individual tax report creation",
+            expected_status=200,
+            headers=build_headers(api_key=api_key),
+            json={
+                "profile_id": individual_profile_id,
+                "tax_year": 2026,
+                "upload_ids": [upload_id],
+            },
+        )
+        if individual_report_body["status"] != "complete":
+            raise SmokeRuntimeError(
+                f"Expected individual report to be complete: {json.dumps(individual_report_body, sort_keys=True)}"
+            )
+        if individual_report_body.get("pit_payable") in {None, "0", "0.00", 0}:
+            raise SmokeRuntimeError(
+                f"Expected individual report to compute PIT payable: {json.dumps(individual_report_body, sort_keys=True)}"
+            )
+        if individual_report_body.get("cit_payable") not in {None, "0", "0.00", 0}:
+            raise SmokeRuntimeError(
+                f"Expected individual report to avoid CIT payable: {json.dumps(individual_report_body, sort_keys=True)}"
+            )
+
         export_create_body = _request_json(
             client,
             method="POST",
@@ -422,7 +455,7 @@ def run_smoke(
                     f"{json.dumps(export_manifest, sort_keys=True)}"
                 )
 
-        supplemental_profile_id = create_company_profile(
+        supplemental_profile_id = create_profile(
             client,
             api_key=api_key,
             display_name=f"Runtime Supplemental Company {timestamp}",
@@ -576,6 +609,12 @@ def run_smoke(
             "report_id": recomputed_body["id"],
             "export_id": export_id,
             "downloaded_file_names": export_file_names,
+        },
+        "individual_flow": {
+            "profile_id": individual_profile_id,
+            "report_id": individual_report_body["id"],
+            "pit_payable": individual_report_body["pit_payable"],
+            "total_tax_payable": individual_report_body["total_tax_payable"],
         },
         "supplemental_flow": {
             "profile_id": supplemental_profile_id,

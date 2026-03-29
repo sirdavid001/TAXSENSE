@@ -91,3 +91,33 @@ def test_company_policy_requires_vat_base_for_vatable_supply() -> None:
     assert result.status == "incomplete"
     assert {item.code for item in result.missing_inputs} == {"vat_taxable_base_required"}
     assert result.totals.total_income is None
+
+
+def test_individual_policy_computes_progressive_pit() -> None:
+    policy = get_policy(DEFAULT_POLICY_CODE)
+    result = policy.compute_individual_report(
+        transactions=[
+            _canonical(
+                description="consulting revenue",
+                amount="500000.00",
+                direction="INFLOW",
+                classification_label="INCOME",
+                classification_type="INCOME",
+            ),
+            _canonical(
+                description="office rent payment",
+                amount="100000.00",
+                direction="OUTFLOW",
+                classification_label="RENT",
+                classification_type="EXPENSE",
+            ),
+        ],
+        supplemental_inputs={},
+    )
+    assert result.status == "complete"
+    assert result.totals.total_income == Decimal("500000.00")
+    assert result.totals.allowable_expenses == Decimal("100000.00")
+    assert result.totals.net_profit == Decimal("400000.00")
+    assert result.totals.pit_payable == Decimal("32000.00")
+    assert result.totals.cit_payable == Decimal("0.00")
+    assert "Personal income tax payable" in result.explanation_markdown

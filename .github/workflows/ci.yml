@@ -23,6 +23,12 @@ jobs:
       - name: Run test suite
         run: python -m pytest -q
 
+      - name: Install Playwright browser
+        run: python -m playwright install --with-deps chromium
+
+      - name: Run browser E2E
+        run: python -m pytest -q tests/e2e/test_operator_ui_playwright.py
+
       - name: Build packages
         run: make build-package
 

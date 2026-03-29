@@ -55,12 +55,22 @@ async def _create_upload_and_job(db_session, *, name: str) -> tuple[StatementUpl
 
 
 async def _create_company_profile(client, *, display_name: str, base_currency: str = "NGN") -> dict:
+    return await _create_profile(client, display_name=display_name, taxpayer_type="COMPANY", base_currency=base_currency)
+
+
+async def _create_profile(
+    client,
+    *,
+    display_name: str,
+    taxpayer_type: str,
+    base_currency: str = "NGN",
+) -> dict:
     response = await client.post(
         "/internal/taxpayer-profiles",
         headers={"X-Internal-API-Key": "test-internal-key"},
         json={
             "display_name": display_name,
-            "taxpayer_type": "COMPANY",
+            "taxpayer_type": taxpayer_type,
             "residency_status": "RESIDENT",
             "base_currency": base_currency,
         },
@@ -1129,29 +1139,56 @@ async def test_submit_supplemental_inputs_returns_explicit_validation_errors(
 
 
 @pytest.mark.asyncio
-async def test_report_creation_rejects_non_company_profiles(client) -> None:
-    profile_response = await client.post(
-        "/internal/taxpayer-profiles",
-        headers={"X-Internal-API-Key": "test-internal-key"},
-        json={
-            "display_name": "Solo Trader",
-            "taxpayer_type": "INDIVIDUAL",
-            "residency_status": "RESIDENT",
-            "base_currency": "NGN",
-        },
+async def test_report_creation_supports_individual_profiles(client, db_session) -> None:
+    profile_response = await _create_profile(
+        client,
+        display_name="Solo Trader",
+        taxpayer_type="INDIVIDUAL",
     )
-    assert profile_response.status_code == 200
+    upload, job = await _create_upload_and_job(db_session, name="individual.csv")
+    await _seed_manual_classified_transaction(
+        db_session,
+        upload=upload,
+        job=job,
+        row_index=1,
+        description="Consulting income",
+        amount="500000.00",
+        direction="INFLOW",
+        currency="NGN",
+        transaction_date="2026-01-10",
+        classification_label="INCOME",
+        classification_type="INCOME",
+        tax_tag="TAXABLE",
+    )
+    await _seed_manual_classified_transaction(
+        db_session,
+        upload=upload,
+        job=job,
+        row_index=2,
+        description="Office rent",
+        amount="100000.00",
+        direction="OUTFLOW",
+        currency="NGN",
+        transaction_date="2026-01-11",
+        classification_label="RENT",
+        classification_type="EXPENSE",
+        tax_tag="NON_TAXABLE",
+    )
     response = await client.post(
         "/internal/tax-reports",
         headers={"X-Internal-API-Key": "test-internal-key"},
         json={
-            "profile_id": profile_response.json()["id"],
+            "profile_id": profile_response["id"],
             "tax_year": 2026,
-            "upload_ids": [str(uuid4())],
+            "upload_ids": [str(upload.id)],
         },
     )
-    assert response.status_code == 422
-    assert response.json()["error"] == "unsupported_taxpayer_type"
+    assert response.status_code == 200
+    body = response.json()
+    assert body["profile_taxpayer_type"] == "INDIVIDUAL"
+    assert body["status"] == "complete"
+    assert body["pit_payable"] == "32000.00"
+    assert body["cit_payable"] == "0.00"
 
 
 @pytest.mark.asyncio

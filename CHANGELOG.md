@@ -4,6 +4,28 @@
 
 No unreleased entries.
 
+## 0.1.6 - 2026-03-29
+
+Bearer auth, individual taxpayer support, deployment assets, and browser UI certification.
+
+- Added configurable auth modes:
+  - `internal_api_key`
+  - `bearer_jwt`
+  - `dual`
+- Added JWT-backed operator auth support with actor and role claims plus a local token helper:
+  - `scripts/generate_operator_token.py`
+- Added `INDIVIDUAL` taxpayer report support with progressive personal income tax computation alongside the existing `COMPANY` flow.
+- Extended smoke runtime and live acceptance to validate the individual taxpayer path in the accepted bundle.
+- Added deploy-oriented runtime assets:
+  - root `Dockerfile`
+  - `deploy/docker-compose.production.yml`
+  - `deploy/env.production.example`
+  - `make deploy-up`
+  - `make deploy-down`
+  - `make prune-backups`
+- Added Playwright-based browser E2E coverage for the packaged operator UI and wired it into CI.
+- Accepted `0.1.6` baseline evidence is captured in `logs/live_acceptance_20260329T121625Z/`.
+
 ## 0.1.5 - 2026-03-29
 
 Actor-role enforcement, local backup tooling, and built-in CI automation.
@@ -16,6 +38,7 @@ Actor-role enforcement, local backup tooling, and built-in CI automation.
 - Added built-in GitHub Actions workflows for:
   - test + package validation
   - manual Docker-backed live acceptance
+- Accepted `0.1.5` baseline evidence is captured in `logs/live_acceptance_20260329T114716Z/`.
 
 ## 0.1.4 - 2026-03-29
 

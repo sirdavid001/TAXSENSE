@@ -4,7 +4,7 @@ const POLL_INTERVAL_MS = 2000;
 const MAX_RECENTS = 8;
 
 const SOURCE_FORMATS = ["AUTO", "CSV", "PDF"];
-const TAXPAYER_TYPES = ["COMPANY"];
+const TAXPAYER_TYPES = ["COMPANY", "INDIVIDUAL"];
 const UPLOAD_STATUSES = ["queued", "processing", "completed", "completed_with_errors", "failed"];
 const JOB_STATUSES = ["queued", "running", "completed", "completed_with_errors", "failed"];
 const RESIDENCY_STATUSES = ["RESIDENT", "NON_RESIDENT"];
@@ -48,7 +48,9 @@ const state = {
   meta: null,
   connection: loadJson(CONNECTION_STORAGE_KEY, {
     base_url: "",
+    auth_mode: "internal_api_key",
     api_key: "",
+    bearer_token: "",
     actor_id: "",
     request_prefix: "ops-ui",
   }),
@@ -137,6 +139,11 @@ function bindConnectionForm() {
   const clearButton = byId("clear-connection-button");
   const healthButton = byId("check-health-button");
   const readyButton = byId("check-ready-button");
+  const authMode = byId("connection-auth-mode");
+
+  authMode.addEventListener("change", () => {
+    syncAuthModeFields();
+  });
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -148,7 +155,9 @@ function bindConnectionForm() {
   clearButton.addEventListener("click", () => {
     state.connection = {
       base_url: state.meta?.default_api_base_url || "",
+      auth_mode: "internal_api_key",
       api_key: "",
+      bearer_token: "",
       actor_id: "",
       request_prefix: "ops-ui",
     };
@@ -596,18 +605,34 @@ function applyMeta(meta) {
 
 function renderConnectionForm() {
   byId("connection-base-url").value = state.connection.base_url || state.meta?.default_api_base_url || "";
+  byId("connection-auth-mode").value = state.connection.auth_mode || "internal_api_key";
   byId("connection-api-key").value = state.connection.api_key || "";
+  byId("connection-bearer-token").value = state.connection.bearer_token || "";
   byId("connection-actor-id").value = state.connection.actor_id || "";
   byId("connection-request-prefix").value = state.connection.request_prefix || "ops-ui";
+  syncAuthModeFields();
 }
 
 function readConnectionForm() {
   return {
     base_url: byId("connection-base-url").value.trim(),
+    auth_mode: byId("connection-auth-mode").value || "internal_api_key",
     api_key: byId("connection-api-key").value.trim(),
+    bearer_token: byId("connection-bearer-token").value.trim(),
     actor_id: byId("connection-actor-id").value.trim(),
     request_prefix: byId("connection-request-prefix").value.trim() || "ops-ui",
   };
+}
+
+function syncAuthModeFields() {
+  const authMode = byId("connection-auth-mode").value || "internal_api_key";
+  const apiKeyInput = byId("connection-api-key");
+  const bearerTokenInput = byId("connection-bearer-token");
+  const actorIdInput = byId("connection-actor-id");
+  const usingBearer = authMode === "bearer_jwt";
+  apiKeyInput.disabled = usingBearer;
+  bearerTokenInput.disabled = !usingBearer;
+  actorIdInput.placeholder = usingBearer ? "Optional override display only" : "ops-reviewer-1";
 }
 
 function setActiveTab(tabName) {
@@ -912,13 +937,30 @@ async function apiRequest(path, options = {}) {
   const headers = new Headers(options.headers || {});
   headers.set("Accept", responseType === "blob" ? "application/zip, application/json" : "application/json");
   headers.set("X-Request-ID", requestId);
-  if (includeAuth && connection.api_key) {
-    headers.set("X-Internal-API-Key", connection.api_key);
+  if (includeAuth) {
+    if ((connection.auth_mode || "internal_api_key") === "bearer_jwt") {
+      if (!connection.bearer_token) {
+        throw new ApiRequestError("Bearer token is required for this action.", {
+          status: 0,
+          payload: { message: "Bearer token is required for this action." },
+          requestId,
+        });
+      }
+      headers.set("Authorization", `Bearer ${connection.bearer_token}`);
+    } else if (connection.api_key) {
+      headers.set("X-Internal-API-Key", connection.api_key);
+    } else {
+      throw new ApiRequestError("Internal API key is required for this action.", {
+        status: 0,
+        payload: { message: "Internal API key is required for this action." },
+        requestId,
+      });
+    }
   }
   if (connection.actor_id) {
     headers.set("X-Actor-ID", connection.actor_id);
   }
-  if (actorRequired && !connection.actor_id) {
+  if (actorRequired && (connection.auth_mode || "internal_api_key") !== "bearer_jwt" && !connection.actor_id) {
     throw new ApiRequestError("Actor ID is required for this action.", {
       status: 0,
       payload: { message: "Actor ID is required for this action." },
